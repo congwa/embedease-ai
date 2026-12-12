@@ -25,6 +25,7 @@ from app.schemas.complaint import (
     PlannerDecision,
 )
 from app.services.complaint.evidence import compensation_topic, record_tool_result
+from app.services.complaint.order_lookup import OrderLookup
 
 ORDER_ID_PATTERN = re.compile(r"(?:订单号?|单号|order[\s:_-]*id)[：:\s#-]*([A-Za-z0-9-]{6,})", re.IGNORECASE)
 PLAIN_ORDER_ID_PATTERN = re.compile(r"\b\d{6,20}\b")
@@ -39,7 +40,10 @@ class ExecutorService:
     规则模板模式，保证主链路在任何情况下都能产出候选回复。
     """
 
-    def __init__(self, session: AsyncSession, *, agent_config: AgentConfig | None = None):
+    def __init__(
+        self, session: AsyncSession, *, agent_config: AgentConfig | None = None,
+        order_lookup: OrderLookup | None = None,
+    ):
         """初始化 executor 服务。
 
         Args:
@@ -47,6 +51,7 @@ class ExecutorService:
         """
         self.session = session
         self.agent_config = agent_config
+        self.order_lookup = order_lookup
 
     async def execute(
         self,
@@ -72,6 +77,9 @@ class ExecutorService:
                 "用户要求转人工" if triage_result.requested_human else "当前问题需要人工介入"
             )
             return result
+
+        if self.order_lookup and planner_decision.task_type == "order_lookup":
+            return await self.order_lookup.execute(ticket, last_user_message)
 
         try:
             return await self._execute_with_llm(
@@ -257,7 +265,7 @@ class ExecutorService:
         }.get(planner_decision.assigned_agent_tag, "客诉处理专员")
 
         slot_summary = (
-            "、".join(f"{k}={v}" for k, v in collected_slots.items())
+            "、".join(f"{k}={v}" for k, v in collected_slots.items() if k != "order_lookup")
             if collected_slots
             else "暂无"
         )

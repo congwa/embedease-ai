@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.complaint import ComplaintTriageResult, PlannerDecision
+from app.services.complaint.order_lookup import OrderLookup
 
 logger = get_logger("complaint.planner")
 
@@ -44,13 +45,14 @@ class PlannerService:
     保证规划结果在任意环境下均有输出。
     """
 
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, *, order_lookup: OrderLookup | None = None):
         """初始化 planner 服务。
 
         Args:
             session: 当前业务请求使用的数据库会话。
         """
         self.session = session
+        self.order_lookup = order_lookup
 
     async def plan(
         self,
@@ -67,6 +69,8 @@ class PlannerService:
             return self._plan_with_rules(
                 ticket=ticket, triage_result=triage_result, last_user_message=last_user_message,
             )
+        if self.order_lookup and self.order_lookup.matches(ticket, last_user_message):
+            return self.order_lookup.plan()
         try:
             return await self._plan_with_llm(
                 ticket=ticket,
@@ -104,7 +108,9 @@ class PlannerService:
         structured_llm = llm.with_structured_output(PlannerDecision)
 
         slot_summary = (
-            "、".join(f"{k}={v}" for k, v in (ticket.slot_data or {}).items())
+            "、".join(
+                f"{k}={v}" for k, v in (ticket.slot_data or {}).items() if k != "order_lookup"
+            )
             or "暂无"
         )
         missing_summary = (

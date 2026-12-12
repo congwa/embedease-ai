@@ -265,6 +265,14 @@ class Settings(BaseSettings):
     # False: 使用旧实现（legacy）
     USE_AGENT_SDK: bool = True
 
+    # 只读订单查询仅向显式启用的客诉 Agent 开放，签名密钥与服务令牌独立保管。
+    ORDER_MCP_ENABLED: bool = False
+    ORDER_MCP_AGENT_IDS: list[str] = Field(default_factory=list)
+    ORDER_MCP_URL: str = ""
+    ORDER_MCP_BEARER: str = Field(default="", repr=False, exclude=True)
+    ORDER_MCP_SIGNING_KEY: str = Field(default="", repr=False, exclude=True)
+    ORDER_MCP_TIMEOUT_SECONDS: float = Field(default=4.0, gt=0, le=15)
+
     # ========== 客诉巡查调度配置 ==========
     # 巡查任务负责发现 blocked / pending_review / handoff_pending 超时与返工死循环。
     COMPLAINT_PATROL_ENABLED: bool = True

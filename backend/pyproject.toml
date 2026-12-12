@@ -42,8 +42,14 @@ dependencies = [
   "python-multipart>=0.0.22",
 ]
 
+[project.optional-dependencies]
+orders = ["mcp>=2.3.0,<3", "httpx2>=2.10.0,<3"]
+
 [dependency-groups]
 dev = [
+    # CI 在本地运行真实 MCP 协议，生产环境按需使用 --extra orders。
+    "mcp>=2.3.0,<3",
+    "httpx2>=2.10.0,<3",
     "pytest>=8.0.0",
     "ruff>=0.15.9",
 ]
