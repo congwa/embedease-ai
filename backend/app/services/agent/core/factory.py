@@ -134,7 +134,7 @@ async def _build_single_agent(
 
         deferred = DEFERRED_PRODUCT_TOOLS.intersection(tool.name for tool in tools)
         if deferred:
-            middlewares.append(ProductToolSearchMiddleware(deferred))
+            middlewares.append(ProductToolSearchMiddleware(deferred, agent_id=config.agent_id))
             search_enabled = True
 
     # 5. 确定结构化输出格式

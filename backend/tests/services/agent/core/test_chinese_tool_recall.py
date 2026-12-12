@@ -101,3 +101,18 @@ def test_challenge_command_only_evaluates_new_local_queries(tmp_path, monkeypatc
     monkeypatch.setattr("sys.argv", [*argv, "--embeddings"])
     with pytest.raises(SystemExit, match="2"):
         main()
+
+
+def test_semantic_validation_encodes_only_packaged_text(monkeypatch, capsys):
+    """验证批量评测使用固定合成语料且每条仅计费一次，撤权复放不另发请求。"""
+    from unittest.mock import AsyncMock, Mock
+
+    from scripts import verify_semantic_tool_search as verify
+
+    fake = Mock(model="synthetic")
+    fake.aembed_documents = AsyncMock(return_value=[[1., 0.]] * 156)
+    monkeypatch.setattr(verify, "get_default_product_embeddings", lambda: fake)
+    assert verify.main() == 0
+    fake.aembed_documents.assert_awaited_once()
+    assert len(set(fake.aembed_documents.await_args.args[0])) == 156
+    assert capsys.readouterr().out.count("受限越权召回 0/120") == 2

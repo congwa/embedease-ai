@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool
 from langgraph.runtime import Runtime
 from langgraph.types import Command, Overwrite
 
+from app.core.config import settings
 from app.services.agent.tools.product.related_categories import CATEGORY_RELATIONS
 
 # 只维护低频工具的业务别名。搜索、详情、价格、对比、引导以及新注册的工具均常驻。
@@ -32,7 +33,7 @@ _OUT_OF_SCOPE = re.compile(
 )
 # “这双鞋是什么材质”是在查单品详情，“找材质为棉的鞋”才需要按属性列商品。
 _DETAIL_QUERY = re.compile(
-    r"(?:参数|[a-z]+[0-9]{2,}|这[一只个件台款双]|那[一只个件台款双]|刚[才刚发].{0,5}[款台件]|第.{1,4}[个件款台]).{0,14}"
+    r"(?:参数|[a-z]+[0-9]{2,}|[这那][一只个件台款双条辆本袋盒把瓶杯支张套]|刚[才刚发].{0,5}[款台件]|第.{1,4}[个件款台]).{0,14}"
     r"(?:多少|什么|哪些功能|几[斤克寸码]|是否|[吗么?]|如何|怎么样|能不能用)"
 )
 _FILTER_QUERY = re.compile(r"筛|列[出一下给]|过滤|挑|找|哪些|哪几款|只[看要列]|含有|带有|展示|选出|只留|在售|现货")
@@ -254,12 +255,24 @@ def _format_hits(hits: Sequence[SearchHit], loading: str | None) -> str:
 class ProductToolSearchMiddleware(ToolSearchMiddleware):
     """按轮次发现导购工具，执行时同时校验建图授权和本轮搜索记录。"""
 
-    def __init__(self, names: frozenset[str]) -> None:
+    def __init__(self, names: frozenset[str], *, agent_id: str | None = None) -> None:
         """只接受工厂从当前 Agent 已授权工具中取出的低频工具名。"""
         self.authorized = names & DEFERRED_PRODUCT_TOOLS
+        retriever = ChineseProductToolRetriever()
+        if agent_id and agent_id in settings.PRODUCT_TOOL_EMBEDDING_AGENT_IDS:
+            from app.services.agent.middleware.semantic_search import SemanticProductToolRetriever
+            from app.services.agent.retrieval.product import get_default_product_embeddings
+
+            try:
+                retriever = SemanticProductToolRetriever(get_default_product_embeddings())
+            except Exception:
+                # 仅增强工具搜索，缺失可选服务时仍允许按本地规则选择已授权工具。
+                from app.core.logging import get_logger
+
+                get_logger("agent.tool_search").warning("嵌入服务配置不可用，沿用本地检索")
         super().__init__(
             searchable_tools=sorted(self.authorized),
-            retriever=ChineseProductToolRetriever(),
+            retriever=retriever,
             search_tool_description=(
                 "按中文需求查找其他导购工具。例如查找平替、购买链接、商品分类或精选推荐。"
                 "每轮先搜索，等结果返回后再调用找到的工具。"
