@@ -13,6 +13,16 @@ from app.core.models_dev import get_model_profile
 logger = get_logger("llm")
 
 
+def _usage_options(provider: str, model: str) -> dict:
+    """标记实际供应商，避免把兼容接口统一计为 OpenAI。仅对支持的端点申请用量。"""
+    if not settings.AGENT_COST_READERS:
+        return {}
+    options = {"metadata": {"cost_provider": provider, "cost_model": model}}
+    if provider in settings.AGENT_COST_STREAM_USAGE_PROVIDERS:
+        options["stream_usage"] = True
+    return options
+
+
 @lru_cache
 def get_chat_model(
     *,
@@ -99,6 +109,7 @@ def get_chat_model(
         api_key=api_key_value,
         provider=provider_name,  # 传递提供商标识
         profile=custom_profile,  # 传递 profile 用于选择正确的实现
+        **_usage_options(provider_name, model_name),
         **model_kwargs,
     )
 
@@ -184,6 +195,7 @@ def get_memory_model() -> BaseChatModel:
         api_key=settings.effective_memory_api_key,
         provider=settings.effective_memory_provider,
         profile=custom_profile,
+        **_usage_options(settings.effective_memory_provider, settings.effective_memory_model),
         **model_kwargs,
     )
 

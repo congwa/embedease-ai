@@ -9,6 +9,7 @@ from app.models.agent import (
     KnowledgeConfig,
     KnowledgeType,
 )
+from app.models.agent_model_call import AgentModelCall
 from app.models.agent_score_snapshot import AgentScoreSnapshot
 from app.models.app_metadata import AppMetadata
 from app.models.base import Base
@@ -35,6 +36,7 @@ from app.models.user import User
 
 __all__ = [
     "Agent",
+    "AgentModelCall",
     "AgentScoreSnapshot",
     "AgentStatus",
     "AgentTool",

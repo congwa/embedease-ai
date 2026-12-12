@@ -4,6 +4,8 @@
 
 [升级记录、工具搜索实验与功能规划](../docs/langchain-1.6-roadmap.md)
 
+[管理端成本报表](../docs/agent-costs.md)可配置授权范围和供应商费率，默认关闭。
+
 [按 Agent 配置模型降级、超时和故障注入测试](../docs/model-fallback.md)
 
 [访客消息流的来源隔离、配置与回归测试](../docs/agent-reply-stream.md)
