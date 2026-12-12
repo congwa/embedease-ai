@@ -128,6 +128,20 @@ async def _build_single_agent(
         else:
             response_format = get_response_format_for_type(config.type)
 
+    from app.core.config import settings
+
+    # 仅给普通单 Agent 开启。配置随编译后的图保存，避免旧图和新消费方式混用。
+    use_reply_stream = (
+        config.agent_id in settings.AGENT_REPLY_STREAM_IDS
+        and not config.role_tag
+        and config.business_domain != "complaint"
+        and not use_structured_output
+    )
+    if use_reply_stream:
+        from app.services.agent.streams.message_stream import ReplyStreamMiddleware
+
+        middlewares = [*middlewares, ReplyStreamMiddleware()]
+
     # 6. 创建 Agent
     try:
         agent_kwargs: dict[str, Any] = {
@@ -143,6 +157,8 @@ async def _build_single_agent(
             agent_kwargs["response_format"] = response_format
 
         agent = create_agent(**agent_kwargs)
+        if use_reply_stream:
+            agent = agent.with_config(metadata={"reply_stream_v2": True})
 
         logger.info(
             "构建 Agent 实例",
@@ -156,6 +172,9 @@ async def _build_single_agent(
 
     except TypeError:
         # 兼容较老版本：不支持某些参数时回退
+        if use_reply_stream:
+            # 不能因兼容回退而丢失答复来源的标记。
+            raise
         agent = create_agent(
             model=model,
             tools=tools,

@@ -128,9 +128,11 @@ class FaultStream(httpx.AsyncByteStream):
         ("two_turns", ["primary", "backup"] * 2, 0, False),
     ],
 )
-async def test_chat_faults(monkeypatch, fault, expected, writes, error):
+@pytest.mark.parametrize("reply_stream", [False, True])
+async def test_chat_faults(monkeypatch, fault, expected, writes, error, reply_stream):
     """真实创建主备客户端，拦截网络传输，保证 SDK、业务层和中间件合计只切换一次。"""
     monkeypatch.setattr(settings, "MODELS_DEV_ENABLED", False)
+    monkeypatch.setattr(settings, "AGENT_REPLY_STREAM_IDS", ["shop"] if reply_stream else [])
     calls = []
     submissions = []
 
@@ -190,6 +192,7 @@ async def test_chat_faults(monkeypatch, fault, expected, writes, error):
                 patch("app.services.system_config.get_effective_llm_config", return_value=llm),
             ):
                 graph = await build_agent(make_config(), InMemorySaver(), session=Mock())
+                assert bool((graph.config or {}).get("metadata", {}).get("reply_stream_v2")) == reply_stream
                 with patch.object(agent_service, "get_agent", return_value=graph):
                     for _ in range(2 if fault == "two_turns" else 1):
                         await agent_service.chat_emit(
