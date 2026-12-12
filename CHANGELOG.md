@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
 - 商品推荐 Agent 可试用[中文导购工具搜索](docs/product-tool-search.md)，只在授权范围内按需加载低频工具，每轮重新校验，默认关闭。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
+- [多 Agent 协作](docs/agent-collaboration.md)支持两位授权专家并行核对需求，主助手统一查询和答复，默认关闭。
 - GitHub Actions 在 PR 和主分支推送时并行验证前后端，可手动运行同一套检查。
 
 ## [0.1.18] - 2025-02-12
