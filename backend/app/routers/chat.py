@@ -38,6 +38,7 @@ from app.services.complaint import (
     ComplaintChatStreamOrchestrator,
     ComplaintConversationOrchestrator,
 )
+from app.services.complaint.order_lookup import OrderLookup
 from app.services.conversation import ConversationService
 from app.services.support.handoff import HandoffService
 
@@ -137,6 +138,11 @@ async def _chat(request_data: ChatRequest, request: Request):
             is_complaint_agent and handoff_state == HandoffState.PENDING.value
         )
 
+        order_lookup = (
+            await OrderLookup.from_request(db, agent_config, request_data, request)
+            if is_complaint_agent and not is_human_mode else None
+        )
+
         # 准备图片元数据
         extra_metadata = None
         message_type = "text"
@@ -153,6 +159,7 @@ async def _chat(request_data: ChatRequest, request: Request):
         user_message = await conversation_service.add_message(
             conversation_id=request_data.conversation_id,
             role="user",
+            message_id=order_lookup.nonce if order_lookup else None,
             content=request_data.message,
             message_type=message_type,
             extra_metadata=extra_metadata,
@@ -246,7 +253,7 @@ async def _chat(request_data: ChatRequest, request: Request):
             if is_complaint_agent:
                 async with get_db_context() as complaint_db:
                     complaint_orchestrator = ComplaintConversationOrchestrator(
-                        complaint_db, agent_config=agent_config,
+                        complaint_db, agent_config=agent_config, order_lookup=order_lookup,
                     )
                     complaint_run_context = await complaint_orchestrator.handle_user_message(
                         conversation_id=request_data.conversation_id,

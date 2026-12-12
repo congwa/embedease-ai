@@ -41,6 +41,7 @@ from app.services.complaint.evidence import current_policy, review_evidence
 from app.services.complaint.executor_service import ExecutorService
 from app.services.complaint.handoff_service import ComplaintHandoffService
 from app.services.complaint.message_intake_service import ComplaintMessageIntakeService
+from app.services.complaint.order_lookup import OrderLookup, OrderReceipt, authorized
 from app.services.complaint.planner_service import PlannerService
 from app.services.complaint.review_service import ReviewService
 from app.services.complaint.task_service import TaskService
@@ -108,6 +109,7 @@ class ComplaintRunContext:
     post_stream_events: list[dict[str, Any]]
     assistant_extra_metadata: dict[str, Any] = field(default_factory=dict)
     selected_policy: ComplaintEvidence | None = None
+    order_receipt: OrderReceipt | None = None
 
 
 async def can_continue(
@@ -127,7 +129,10 @@ class ComplaintConversationOrchestrator:
     这个编排器把 router 入口从“直接回答消息”改成“围绕当前主 ticket 推进处理闭环”。
     """
 
-    def __init__(self, session: AsyncSession, *, agent_config: AgentConfig | None = None):
+    def __init__(
+        self, session: AsyncSession, *, agent_config: AgentConfig | None = None,
+        order_lookup: OrderLookup | None = None,
+    ):
         """初始化客诉编排器。
 
         Args:
@@ -142,8 +147,11 @@ class ComplaintConversationOrchestrator:
         self.task_service = TaskService(session)
         self.review_service = ReviewService(session)
         self.message_intake_service = ComplaintMessageIntakeService(session)
-        self.planner_service = PlannerService(session)
-        self.executor_service = ExecutorService(session, agent_config=agent_config)
+        self.order_lookup = order_lookup
+        self.planner_service = PlannerService(session, order_lookup=order_lookup)
+        self.executor_service = ExecutorService(
+            session, agent_config=agent_config, order_lookup=order_lookup
+        )
         self.complaint_handoff_service = ComplaintHandoffService(session)
         self.support_state_service = SupportStateService(session)
 
@@ -547,6 +555,10 @@ class ComplaintConversationOrchestrator:
             post_stream_events=post_stream_events,
             assistant_extra_metadata=assistant_extra_metadata,
             selected_policy=selected_policy if should_emit_assistant_final else None,
+            order_receipt=(
+                self.order_lookup.receipt
+                if self.order_lookup and self.order_lookup.nonce == prepared.user_message_id else None
+            ),
         )
 
     def _run_front_desk(
@@ -917,9 +929,16 @@ class ComplaintChatStreamOrchestrator:
 
         citations = []
         ctx = self._run_context
+        content = ctx.assistant_candidate_content
         if ctx.should_emit_assistant_final:
             db = self._conversation_service.session
             active = await can_continue(db, ctx.conversation_id, ctx.user_id, ctx.ticket_id)
+            if active and ctx.order_receipt:
+                active = await authorized(
+                    db, ctx.order_receipt.agent_id, ctx.conversation_id, ctx.order_receipt.task_id
+                )
+                # 私密回执只发给当前连接，不替换持久化的候选正文。
+                content = ctx.order_receipt.content
             if active and ctx.selected_policy:
                 citations = await self._prepare_policy_reply(ctx.selected_policy)
             else:
@@ -942,7 +961,7 @@ class ComplaintChatStreamOrchestrator:
                 type="llm.call.start",
                 payload={"message_count": 1},
             )
-            for chunk in self._chunk_text(self._run_context.assistant_candidate_content):
+            for chunk in self._chunk_text(content):
                 yield make_event(
                     seq=self._next_seq(),
                     conversation_id=self._run_context.conversation_id,
@@ -974,7 +993,7 @@ class ComplaintChatStreamOrchestrator:
                 conversation_id=self._run_context.conversation_id,
                 message_id=self._assistant_message_id,
                 type="assistant.final",
-                payload={"content": self._run_context.assistant_candidate_content,
+                payload={"content": content,
                          **({"citations": citations} if citations else {})},
             )
             if not citations:

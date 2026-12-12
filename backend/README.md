@@ -51,6 +51,8 @@ uv run ruff check --fix
 
 [客诉 Agent 的政策核验配置和转人工流程](../docs/complaint-evidence.md)
 
+[客诉订单与物流只读查询](../docs/complaint-orders.md)默认关闭。文档包含 MCP 安装、商户身份签名、工具契约和本地验证方法。
+
 ### 健康检查
 
 ```
