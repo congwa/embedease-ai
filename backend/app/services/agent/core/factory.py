@@ -148,6 +148,13 @@ async def _build_single_agent(
 
     from app.core.config import settings
 
+    # 协作单独授权，只允许主 Agent 执行业务工具。核对提示不参与记忆检索。
+    from app.services.agent.middleware.consultation import build_consultation
+
+    consultation = build_consultation(config, llm_config, use_structured_output)
+    if consultation is not None:
+        middlewares = [*middlewares, consultation]
+
     # 仅给普通单 Agent 开启。配置随编译后的图保存，避免旧图和新消费方式混用。
     use_reply_stream = (
         config.agent_id in settings.AGENT_REPLY_STREAM_IDS
@@ -189,7 +196,7 @@ async def _build_single_agent(
         return agent
 
     except TypeError:
-        if search_enabled:
+        if search_enabled or consultation is not None:
             # 不能通过兼容分支跳过工具执行前的权限校验。
             raise
         # 兼容较老版本：不支持某些参数时回退

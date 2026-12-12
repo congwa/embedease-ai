@@ -62,6 +62,11 @@ class ChatContext(BaseModel):
     # 本轮模型调用共享的单调时钟截止时间，不能传给工具参数或写入检查点。
     model_deadline: float | None = Field(default=None, exclude=True, repr=False)
 
+    # 主 Agent 本轮已核准的咨询项，在工具循环内复用，不持久化专家回复。
+    expert_checks: tuple[tuple[str, str, str], ...] | None = Field(
+        default=None, exclude=True, repr=False
+    )
+
     # 中间件实例会被缓存的 Agent 共享；可变运行状态必须保存在本轮 context。
     _sync_tool_lock: Any = PrivateAttr(default_factory=threading.Lock)
     _async_tool_lock: Any = PrivateAttr(default_factory=asyncio.Lock)
