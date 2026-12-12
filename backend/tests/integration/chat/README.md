@@ -11,7 +11,7 @@
 ```
 chat/
 ├── conftest.py           # 测试配置和 fixtures
-├── test_chat_stream.py   # 聊天流基础测试
+├── test_complaint_flow.py # 客诉流程离线测试
 ├── test_sse_events.py    # SSE 事件结构测试
 ├── test_tool_calls.py    # 工具调用测试
 └── README.md
@@ -19,72 +19,17 @@ chat/
 
 ---
 
-## 聊天流基础测试 (`test_chat_stream.py`)
+## 真实模型与隔离数据
 
-测试完整的聊天流程，验证事件流的正确性。
+在 `backend/` 中执行以下命令。测试依赖聊天模型，确认模型服务地址和所用账号后运行，调用可能计费。
 
-### 测试用例详解
+```bash
+uv run --locked pytest tests/integration/chat/test_sse_events.py tests/integration/chat/test_tool_calls.py -q -o addopts=
+```
 
-#### 1. `test_chat_stream_basic_flow`
+每条用例使用独立 SQLite、检查点、合成商品、内存 Qdrant 和固定的本地商品编码器。真实聊天模型通过业务工具访问这套货架。商品对比要求工具成功返回两件商品，推荐需要有商品事件。17 条用例都检查错误事件和唯一的非空最终回复。
 
-**测试内容**：基本聊天流程
-
-**输入**："你好"
-
-**验证**：
-- `meta.start` 事件正确发出
-- `assistant.delta` 事件包含文本增量
-- `assistant.final` 事件包含完整内容
-- `meta.start` 包含正确的 `message_id`
-
-**保证**：基本对话能够正常完成，事件流完整
-
----
-
-#### 2. `test_chat_stream_with_tool_call`
-
-**测试内容**：带工具调用的聊天流程
-
-**输入**："推荐一款降噪耳机"
-
-**验证**：
-- 触发 `tool.start` 事件
-- 工具执行完成后触发 `tool.end` 事件
-- `tool.start` 包含 `tool_call_id` 和 `name`
-- `tool.end` 包含 `status`（success/error/empty）
-
-**保证**：商品查询能触发工具调用，工具执行有完整的生命周期事件
-
----
-
-#### 3. `test_chat_stream_event_sequence`
-
-**测试内容**：事件序列正确性
-
-**输入**："你好"
-
-**验证**：
-- `seq` 序号严格递增
-- `meta.start` 是第一个事件
-- `assistant.final` 在 `meta.start` 之后
-
-**保证**：事件顺序正确，可用于前端按序渲染
-
----
-
-#### 5. `test_chat_stream_error_handling`
-
-**测试内容**：错误处理
-
-**输入**：使用模拟的错误 Agent
-
-**验证**：
-- 异常情况下发送 `error` 事件
-- `error` 事件包含错误信息
-
-**保证**：异常能被正确捕获并通知前端
-
----
+知识库答复的独立评测见[评测说明](../../../../docs/answer-evaluation.md)。
 
 ## SSE 事件结构测试 (`test_sse_events.py`)
 
@@ -387,41 +332,8 @@ chat/
 
 ---
 
-## 运行测试
-
-### 运行所有聊天流测试
+## 单独复测商品对比
 
 ```bash
-pytest backend/tests/integration/chat/ -v -m integration
+uv run --locked pytest tests/integration/chat/test_tool_calls.py::TestToolCallsIntegration::test_compare_products_tool -v -o addopts=
 ```
-
-### 运行特定测试文件
-
-```bash
-# 聊天流基础测试
-pytest backend/tests/integration/chat/test_chat_stream.py -v
-
-# SSE 事件结构测试
-pytest backend/tests/integration/chat/test_sse_events.py -v
-
-# 工具调用测试
-pytest backend/tests/integration/chat/test_tool_calls.py -v
-```
-
-### 运行单个测试
-
-```bash
-pytest backend/tests/integration/chat/test_chat_stream.py::TestChatStreamIntegration::test_chat_stream_basic_flow -v
-```
-
----
-
-## 质量保证总结
-
-| 模块 | 测试数量 | 保证的核心能力 |
-|------|---------|---------------|
-| 聊天流 | 5 | 完整对话流程、事件序列、错误处理 |
-| SSE 事件 | 8 | 事件结构正确、编码标准、版本控制 |
-| 工具调用 | 9 | 工具执行、错误处理、多步骤任务 |
-
-**总计 22 个集成测试用例**，覆盖聊天流的核心功能。
