@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - 后端升级至 LangChain 1.6.0、LangGraph 1.3.3，更新模型适配器和检查点依赖。新增[升级说明和功能规划](docs/langchain-1.6-roadmap.md)及商品工具搜索对照脚本。
+- 普通 Agent 的上下文压缩可按需[保留关键信息](docs/conversation-summary.md)，在用户更正预算、撤回偏好、修改订单号或从人工接待返回后使用最新条件。默认关闭。
 
 ### Fixed
 

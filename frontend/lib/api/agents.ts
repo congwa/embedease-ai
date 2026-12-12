@@ -40,6 +40,7 @@ export interface MiddlewareFlags {
 
   // 上下文压缩配置
   summarization_enabled?: boolean | null;
+  summarization_facts_enabled?: boolean | null;
   summarization_trigger_messages?: number | null;
   summarization_trigger_tokens?: number | null;
   summarization_keep_strategy?: "messages" | "tokens" | null;

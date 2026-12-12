@@ -80,6 +80,8 @@ POST /api/v1/chat  # 流式聊天（SSE）
 请求省略 `agent_id` 时沿用会话绑定的 Agent，切换 Agent 需要新建会话。
 并发机制、配置和验证方法见 [多用户与多 Agent 并发](../docs/agent-concurrency.md)。
 
+[会话摘要配置与验证](../docs/conversation-summary.md)介绍长对话中的条件更正、人工接管后续聊和检查点回放。
+
 ## 目录结构
 
 ```

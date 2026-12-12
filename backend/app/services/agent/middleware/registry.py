@@ -524,6 +524,9 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
 
         pii_count = 0
         for rule in pii_rules:
+            # Agent 的规则来自 Pydantic，全局 JSON 则已经是字典。
+            if not isinstance(rule, dict):
+                rule = rule.model_dump()
             if not rule.get("enabled", True):
                 continue
             pii_type = rule.get("pii_type")
@@ -735,7 +738,15 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
             keep=keep,
             trim_tokens_to_summarize=settings.AGENT_SUMMARIZATION_TRIM_TOKENS,
         )
-        middlewares.append(SummarizationBroadcastMiddleware(inner))
+        if _get("summarization_facts_enabled", False):
+            from langchain.agents.middleware.pii import PIIMiddleware
+
+            from app.services.agent.middleware.fact_summary import FactSummaryMiddleware
+
+            pii = tuple(m for m in middlewares if isinstance(m, PIIMiddleware))
+            middlewares.append(FactSummaryMiddleware(inner, config.agent_id, pii=pii))
+        else:
+            middlewares.append(SummarizationBroadcastMiddleware(inner))
         logger.debug("✓ Summarization (order=90)", agent_id=config.agent_id)
 
     return middlewares
