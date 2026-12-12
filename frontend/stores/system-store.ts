@@ -11,7 +11,7 @@ export interface FeatureStatus {
   last_error?: string | null;
 }
 
-export interface CrawlerFeature extends FeatureStatus {}
+export type CrawlerFeature = FeatureStatus;
 
 export interface MemoryFeature {
   enabled: boolean;

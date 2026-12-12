@@ -11,6 +11,7 @@ import {
   addUserMessage,
   startAssistantTurn,
   endTurn,
+  removeWaitingItem,
 } from "../timeline";
 
 export interface StreamChatController {
@@ -69,11 +70,13 @@ export async function* streamChat(
 
   const decoder = new TextDecoder();
   let buffer = "";
+  let completed = false;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
+        completed = true;
         break;
       }
 
@@ -101,6 +104,8 @@ export async function* streamChat(
     }
     throw error;
   } finally {
+    // 消费者提前退出时取消底层读取，避免后端继续生成已无人接收的内容。
+    if (!completed) await reader.cancel().catch(() => {});
     reader.releaseLock();
   }
 }
@@ -168,32 +173,37 @@ export class ChatClient {
     state = addUserMessage(state, userMessageId, request.message, request.images);
     state = startAssistantTurn(state, assistantTurnId);
 
-    this.controller = { abort: () => {} };
-
-    const self = this;
+    // 每个结果独立持有取消句柄。即使延迟消费，旧会话也不能中止后建的请求。
+    const { baseUrl, headers } = this;
+    const controller: StreamChatController = { abort: () => {} };
+    let cancelled = false;
+    function finish() {
+      const turnId = state.activeTurn.turnId;
+      state = endTurn(turnId ? removeWaitingItem(state, turnId) : state);
+    }
+    function abort() {
+      cancelled = true;
+      controller.abort();
+      finish();
+    }
+    this.controller = { abort };
 
     async function* eventGenerator(): AsyncGenerator<ChatEvent, void, unknown> {
+      if (cancelled) return;
       try {
-        for await (const event of streamChat(self.baseUrl, request, {
-          controller: self.controller,
-          headers: self.headers,
-        })) {
+        for await (const event of streamChat(baseUrl, request, { controller, headers })) {
+          if (cancelled) break;
           state = timelineReducer(state, event);
           yield event;
         }
-        state = endTurn(state);
       } catch (error) {
-        if (error instanceof Error && error.name !== "AbortError") {
-          throw error;
-        }
+        if (!(error instanceof Error && error.name === "AbortError")) throw error;
+      } finally {
+        finish();
       }
     }
 
-    return {
-      events: eventGenerator(),
-      getTimeline: () => state,
-      abort: () => this.controller.abort(),
-    };
+    return { events: eventGenerator(), getTimeline: () => state, abort };
   }
 
   /**

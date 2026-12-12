@@ -89,11 +89,14 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - name: ESLint on changed JS and TS files
+      - name: Check all frontend sources with ESLint
         run: |
+          pnpm lint
+          # 基础 UI 禁止原地定制。上游一旦更新该目录，改动文件必须脱离历史基线通过。
+          printf '{}\n' > "$RUNNER_TEMP/empty-eslint.json"
           git diff --relative --name-only --diff-filter=ACMRT -z "$BASE_SHA" HEAD -- \
-            '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' |
-            xargs -0 -r pnpm exec eslint --
+            'components/ui/*.ts' 'components/ui/*.tsx' 'components/ui/*.jsx' 'components/ui/*.js' |
+            xargs -0 -r pnpm exec eslint --suppressions-location "$RUNNER_TEMP/empty-eslint.json" --
       - name: Build both SDKs and verify chat timelines
         run: |
           pnpm build:packages

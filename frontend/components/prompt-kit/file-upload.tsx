@@ -1,5 +1,7 @@
 "use client"
 
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import {
   Children,
@@ -67,7 +69,7 @@ function FileUpload({
 
     const handleDragOut = (e: DragEvent) => {
       handleDrag(e)
-      dragCounter.current--
+      dragCounter.current = Math.max(0, dragCounter.current - 1)
       if (dragCounter.current === 0) setIsDragging(false)
     }
 
@@ -75,7 +77,7 @@ function FileUpload({
       handleDrag(e)
       setIsDragging(false)
       dragCounter.current = 0
-      if (e.dataTransfer?.files.length) {
+      if (!disabled && e.dataTransfer?.files.length) {
         handleFiles(e.dataTransfer.files)
       }
     }
@@ -91,7 +93,7 @@ function FileUpload({
       window.removeEventListener("dragover", handleDrag)
       window.removeEventListener("drop", handleDrop)
     }
-  }, [handleFiles, onFilesAdded, multiple])
+  }, [disabled, handleFiles])
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.length) {
@@ -104,7 +106,7 @@ function FileUpload({
     <FileUploadContext.Provider
       value={{ isDragging, inputRef, multiple, disabled }}
     >
-      <input
+      <Input
         type="file"
         ref={inputRef}
         onChange={handleFileSelect}
@@ -150,14 +152,16 @@ function FileUploadTrigger({
   }
 
   return (
-    <button
+    <Button
+      variant="ghost"
       type="button"
+      disabled={context?.disabled}
       className={className}
       onClick={handleClick}
       {...props}
     >
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -165,14 +169,8 @@ type FileUploadContentProps = React.HTMLAttributes<HTMLDivElement>
 
 function FileUploadContent({ className, ...props }: FileUploadContentProps) {
   const context = useContext(FileUploadContext)
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-    return () => setMounted(false)
-  }, [])
-
-  if (!context?.isDragging || !mounted || context?.disabled) {
+  // 只有浏览器的拖拽事件会开启蒙层，服务端首屏不会访问 document。
+  if (!context?.isDragging || context.disabled) {
     return null
   }
 

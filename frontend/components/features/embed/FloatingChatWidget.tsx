@@ -1,12 +1,12 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
-import { MessageCircle, X, Trash2, Minus, ChevronUp } from "lucide-react";
+import { useRef, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
+import { MessageCircle, X, Trash2, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EmbedChatContent } from "./EmbedChatContent";
-import { useUserStore, useChatStore } from "@/stores";
-import { createConversation } from "@/lib/api";
+import { useChatStore, useConversationStore, useUserStore } from "@/stores";
 
 interface FloatingChatWidgetProps {
   className?: string;
@@ -21,334 +21,135 @@ const BAR_LONG = 80;
 const PANEL_WIDTH = 380;
 const PANEL_HEIGHT = 500;
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-
-const getInitialPosition = (): { x: number; y: number } => {
-  if (typeof window === "undefined") {
-    return { x: EDGE_MARGIN, y: EDGE_MARGIN };
-  }
-  return {
-    x: window.innerWidth - BUBBLE_SIZE - EDGE_MARGIN,
-    y: window.innerHeight - BUBBLE_SIZE - EDGE_MARGIN,
-  };
-};
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 type DockEdge = "left" | "right" | "top" | "bottom" | null;
+type BubblePosition = { x: number; y: number; edge: DockEdge };
 
-export function FloatingChatWidget({ className }: FloatingChatWidgetProps) {
+/** 订阅视口实际大小，使定位在水合后生效，缩放时保留已选的吸附边。 */
+function subscribeViewport(notify: () => void) {
+  window.addEventListener("resize", notify);
+  return () => window.removeEventListener("resize", notify);
+}
+
+/** 拖动结束时只在距离最近的边缘吸附。 */
+function snapEdge(x: number, y: number, width: number, height: number): DockEdge {
+  const distances = [x, width - x - BUBBLE_SIZE, y, height - y - BUBBLE_SIZE];
+  const nearest = Math.min(...distances);
+  if (nearest > SNAP_THRESHOLD) return null;
+  return (["left", "right", "top", "bottom"] as const)[distances.indexOf(nearest)];
+}
+
+/** 只在首页展示演示入口，避免遮挡独立聊天、管理后台和客服工作台。 */
+export function FloatingChatWidget(props: FloatingChatWidgetProps) {
+  const pathname = usePathname();
+  return pathname === "/" ? <ChatBubble {...props} /> : null;
+}
+
+/** 首次打开时才初始化访客，所有聊天操作沿用主站的会话与时间线。 */
+function ChatBubble({ className }: FloatingChatWidgetProps) {
+  const viewportWidth = useSyncExternalStore(subscribeViewport, () => window.innerWidth, () => 0);
+  const viewportHeight = useSyncExternalStore(subscribeViewport, () => window.innerHeight, () => 0);
   const [isOpen, setIsOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [position, setPosition] = useState({ x: EDGE_MARGIN, y: EDGE_MARGIN });
-  const [dockEdge, setDockEdge] = useState<DockEdge>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [isMounted, setIsMounted] = useState(false);
+  const [position, setPosition] = useState<BubblePosition | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; offsetX: number; offsetY: number } | null>(null);
+  const didDrag = useRef(false);
+  const initializing = useRef(false);
+  const sending = useRef(false);
 
   // 从 Store 获取状态
-  const userId = useUserStore((s) => s.userId);
   const isUserLoading = useUserStore((s) => s.isLoading);
   const initUser = useUserStore((s) => s.initUser);
-  
+
   const timeline = useChatStore((s) => s.timelineState.timeline);
   const isStreaming = useChatStore((s) => s.isStreaming);
   const error = useChatStore((s) => s.error);
   const sendMessageToStore = useChatStore((s) => s.sendMessage);
-  const clearMessages = useChatStore((s) => s.clearMessages);
   const abortStream = useChatStore((s) => s.abortStream);
+  const clearConversation = useConversationStore((s) => s.clearCurrentConversation);
 
-  // 初始化用户
-  useEffect(() => {
-    initUser();
-  }, [initUser]);
+  if (!viewportWidth || !viewportHeight) return null;
 
-  // 发送消息（自动创建会话）
-  const handleSendMessage = useCallback(
-    async (content: string) => {
-      if (!userId) return;
-
-      let convId = conversationId;
-
-      // 如果没有会话，先创建
-      if (!convId) {
-        try {
-          const conversation = await createConversation({ user_id: userId });
-          convId = conversation.id;
-          setConversationId(convId);
-        } catch (err) {
-          console.error("[embed] 创建会话失败:", err);
-          return;
-        }
-      }
-
-      sendMessageToStore(content);
-    },
-    [userId, conversationId, sendMessageToStore]
-  );
-
-  // 清空对话（创建新会话）
-  const handleClearChat = useCallback(async () => {
-    if (!userId) return;
-
-    // 如果正在流式传输，先中断
-    if (isStreaming) {
-      abortStream();
-    }
-
-    // 清空消息
-    clearMessages();
-
-    // 创建新会话
-    try {
-      const conversation = await createConversation({ user_id: userId });
-      setConversationId(conversation.id);
-      console.log("[embed] 创建新会话:", conversation.id);
-    } catch (err) {
-      console.error("[embed] 创建新会话失败:", err);
-      setConversationId(null);
-    }
-  }, [userId, isStreaming, abortStream, clearMessages]);
-
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
-  const dragStateRef = useRef<{
-    pointerId: number | null;
-    offsetX: number;
-    offsetY: number;
-  }>({
-    pointerId: null,
-    offsetX: 0,
-    offsetY: 0,
-  });
-  const cleanupRef = useRef<(() => void) | null>(null);
-  const didDragRef = useRef(false);
-  const positionRef = useRef(position);
-  const rafRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    positionRef.current = position;
-  }, [position]);
-
-  // 挂载后设置初始位置到右下角（避免 SSR 初始 0 尺寸）
-  useEffect(() => {
-    if (!isMounted || typeof window === "undefined") return;
-    setPosition({
-      x: window.innerWidth - BUBBLE_SIZE - EDGE_MARGIN,
-      y: window.innerHeight - BUBBLE_SIZE - EDGE_MARGIN,
-    });
-  }, [isMounted]);
-
-  useEffect(() => {
-    const handleResize = () => {
-      setPosition((prev) => {
-        if (typeof window === "undefined") return prev;
-        return {
-          x: clamp(prev.x, 0, window.innerWidth - BUBBLE_SIZE),
-          y: clamp(prev.y, 0, window.innerHeight - BUBBLE_SIZE),
-        };
+  /** 初始化和首条消息的请求都可能跨帧；快速点击只能发起一次。 */
+  function toggleOpen() {
+    if (!isOpen && !initializing.current) {
+      initializing.current = true;
+      void initUser().finally(() => {
+        initializing.current = false;
       });
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      cleanupRef.current?.();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (isDragging) {
-      setDockEdge(null);
     }
-  }, [isDragging]);
-
-  const checkAndSnapToEdge = useCallback((x: number, y: number) => {
-    if (typeof window === "undefined") return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    const distLeft = x;
-    const distRight = vw - (x + BUBBLE_SIZE);
-    const distTop = y;
-    const distBottom = vh - (y + BUBBLE_SIZE);
-
-    const minDist = Math.min(distLeft, distRight, distTop, distBottom);
-
-    if (minDist > SNAP_THRESHOLD) {
-      setDockEdge(null);
-      setPosition({ x, y });
-      return;
-    }
-
-    let edge: DockEdge = null;
-    let nextX = x;
-    let nextY = y;
-
-    if (minDist === distLeft) {
-      edge = "left";
-      const dockWidth = BAR_SHORT;
-      const dockHeight = BAR_LONG;
-      nextX = 0;
-      nextY = clamp(y, 0, vh - dockHeight);
-      setPosition({ x: nextX, y: nextY });
-      setDockEdge(edge);
-      return;
-    } else if (minDist === distRight) {
-      edge = "right";
-      const dockWidth = BAR_SHORT;
-      const dockHeight = BAR_LONG;
-      nextX = vw - dockWidth;
-      nextY = clamp(y, 0, vh - dockHeight);
-      setPosition({ x: nextX, y: nextY });
-      setDockEdge(edge);
-      return;
-    } else if (minDist === distTop) {
-      edge = "top";
-      const dockWidth = BAR_LONG;
-      const dockHeight = BAR_SHORT;
-      nextY = 0;
-      nextX = clamp(x, 0, vw - dockWidth);
-      setPosition({ x: nextX, y: nextY });
-      setDockEdge(edge);
-      return;
-    } else {
-      edge = "bottom";
-      const dockWidth = BAR_LONG;
-      const dockHeight = BAR_SHORT;
-      nextY = vh - dockHeight;
-      nextX = clamp(x, 0, vw - dockWidth);
-      setPosition({ x: nextX, y: nextY });
-      setDockEdge(edge);
-      return;
-    }
-  }, []);
-
-  const handleDragPointerDown = useCallback(
-    (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (event.button !== 0) return;
-      const rect = buttonRef.current?.getBoundingClientRect();
-      if (!rect) return;
-
-      dragStateRef.current = {
-        pointerId: event.pointerId,
-        offsetX: event.clientX - rect.left,
-        offsetY: event.clientY - rect.top,
-      };
-      didDragRef.current = false;
-      setIsDragging(true);
-
-      const handlePointerMove = (moveEvent: PointerEvent) => {
-        if (moveEvent.pointerId !== dragStateRef.current.pointerId) return;
-        didDragRef.current = true;
-
-        if (rafRef.current != null) return;
-        rafRef.current = window.requestAnimationFrame(() => {
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
-          const nextX = clamp(
-            moveEvent.clientX - dragStateRef.current.offsetX,
-            0,
-            vw - BUBBLE_SIZE
-          );
-          const nextY = clamp(
-            moveEvent.clientY - dragStateRef.current.offsetY,
-            0,
-            vh - BUBBLE_SIZE
-          );
-          setPosition({ x: nextX, y: nextY });
-          rafRef.current = null;
-        });
-      };
-
-      const handlePointerUp = (upEvent: PointerEvent) => {
-        if (upEvent.pointerId !== dragStateRef.current.pointerId) return;
-        cleanupRef.current?.();
-        cleanupRef.current = null;
-        if (rafRef.current != null) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        const releaseX = clamp(
-          upEvent.clientX - dragStateRef.current.offsetX,
-          0,
-          vw - BUBBLE_SIZE
-        );
-        const releaseY = clamp(
-          upEvent.clientY - dragStateRef.current.offsetY,
-          0,
-          vh - BUBBLE_SIZE
-        );
-
-        checkAndSnapToEdge(releaseX, releaseY);
-        dragStateRef.current = { pointerId: null, offsetX: 0, offsetY: 0 };
-        setTimeout(() => {
-          didDragRef.current = false;
-        }, 0);
-        setIsDragging(false);
-      };
-
-      window.addEventListener("pointermove", handlePointerMove);
-      window.addEventListener("pointerup", handlePointerUp);
-      cleanupRef.current = () => {
-        window.removeEventListener("pointermove", handlePointerMove);
-        window.removeEventListener("pointerup", handlePointerUp);
-      };
-    },
-    [checkAndSnapToEdge]
-  );
-
-  const toggleOpen = useCallback(() => {
-    if (didDragRef.current) return;
     setIsOpen((prev) => !prev);
-  }, []);
+  }
 
-  const isVerticalDock = dockEdge === "left" || dockEdge === "right";
-  const isHorizontalDock = dockEdge === "top" || dockEdge === "bottom";
-  const isDocked = dockEdge !== null;
-
-  const bubbleWidth = isDocked
-    ? isVerticalDock
-      ? BAR_SHORT
-      : BAR_LONG
-    : BUBBLE_SIZE;
-  const bubbleHeight = isDocked
-    ? isVerticalDock
-      ? BAR_LONG
-      : BAR_SHORT
-    : BUBBLE_SIZE;
-
-  const getPanelPosition = () => {
-    if (typeof window === "undefined") return {};
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    let panelX = position.x;
-    let panelY = position.y - PANEL_HEIGHT - 12;
-
-    if (panelX + PANEL_WIDTH > vw) {
-      panelX = vw - PANEL_WIDTH - EDGE_MARGIN;
+  /** Store 在首条消息中自动创建会话，避免组件额外创建空会话。 */
+  async function handleSendMessage(content: string) {
+    if (sending.current || isStreaming) return;
+    sending.current = true;
+    try {
+      await sendMessageToStore(content);
+    } finally {
+      sending.current = false;
     }
-    if (panelX < EDGE_MARGIN) {
-      panelX = EDGE_MARGIN;
-    }
-    if (panelY < EDGE_MARGIN) {
-      panelY = position.y + bubbleHeight + 12;
-    }
-    if (panelY + PANEL_HEIGHT > vh) {
-      panelY = vh - PANEL_HEIGHT - EDGE_MARGIN;
-    }
+  }
 
-    return { left: panelX, top: panelY };
-  };
+  /** 清空只解除当前会话，直到用户再次发送才创建下一轮。 */
+  function handleClearChat() {
+    if (isStreaming) abortStream();
+    clearConversation();
+  }
+
+  /** 用指针捕获同时支持鼠标与触屏，拖动期间离开气泡仍能收到释放事件。 */
+  function startDrag(event: React.PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top,
+    };
+    didDrag.current = false;
+  }
+
+  /** 点击不影响定位；一旦开始拖动，从吸附状态还原为圆形。 */
+  function moveDrag(event: React.PointerEvent<HTMLButtonElement>, released: boolean) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    if (released) drag.current = null;
+    if (!didDrag.current && Math.hypot(event.clientX - start.x, event.clientY - start.y) < 4) return;
+    didDrag.current = true;
+    setIsDragging(!released);
+    const x = clamp(event.clientX - start.offsetX, 0, viewportWidth - BUBBLE_SIZE);
+    const y = clamp(event.clientY - start.offsetY, 0, viewportHeight - BUBBLE_SIZE);
+    setPosition({ x, y, edge: released ? snapEdge(x, y, viewportWidth, viewportHeight) : null });
+  }
+
+  const edge = position?.edge;
+  const isVerticalDock = edge === "left" || edge === "right";
+  const isDocked = !!edge;
+  const bubbleWidth = isDocked ? (isVerticalDock ? BAR_SHORT : BAR_LONG) : BUBBLE_SIZE;
+  const bubbleHeight = isDocked ? (isVerticalDock ? BAR_LONG : BAR_SHORT) : BUBBLE_SIZE;
+  const maxX = viewportWidth - bubbleWidth;
+  const maxY = viewportHeight - bubbleHeight;
+  const x = edge === "right" ? maxX : edge === "left" ? 0 : clamp(position?.x ?? maxX - EDGE_MARGIN, 0, maxX);
+  const y = edge === "bottom" ? maxY : edge === "top" ? 0 : clamp(position?.y ?? maxY - EDGE_MARGIN, 0, maxY);
+  const panelWidth = Math.min(PANEL_WIDTH, viewportWidth - 2 * EDGE_MARGIN);
+  const panelHeight = Math.min(PANEL_HEIGHT, viewportHeight - 2 * EDGE_MARGIN);
+  const above = y - panelHeight - 12;
+  const panelY = above < EDGE_MARGIN ? y + bubbleHeight + 12 : above;
 
   return (
     <>
       {/* 聊天面板 */}
       {isOpen && (
         <div
-          className="fixed z-50 flex h-[500px] w-[380px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl transition-all dark:border-zinc-700 dark:bg-zinc-900"
-          style={getPanelPosition()}
+          className="fixed z-50 flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl transition-all dark:border-zinc-700 dark:bg-zinc-900"
+          style={{
+            width: panelWidth,
+            height: panelHeight,
+            left: clamp(x, EDGE_MARGIN, viewportWidth - panelWidth - EDGE_MARGIN),
+            top: clamp(panelY, EDGE_MARGIN, viewportHeight - panelHeight - EDGE_MARGIN),
+          }}
         >
           {/* 头部 */}
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-200 bg-zinc-50 px-4 dark:border-zinc-700 dark:bg-zinc-800">
@@ -396,38 +197,48 @@ export function FloatingChatWidget({ className }: FloatingChatWidgetProps) {
       )}
 
       {/* 悬浮气泡 */}
-      {isMounted && (
-        <Button
-          ref={buttonRef}
-          onClick={toggleOpen}
-          onPointerDown={handleDragPointerDown}
-          className={cn(
-            "fixed z-50 shadow-lg transition-all",
-            "flex items-center justify-center",
-            isDocked ? "rounded-lg" : "rounded-full",
-            isOpen
-              ? "bg-zinc-600 hover:bg-zinc-700 text-white"
-              : "bg-orange-500 hover:bg-orange-600 text-white"
-          )}
-          style={{
-            left: position.x,
-            top: position.y,
-            width: bubbleWidth,
-            height: bubbleHeight,
-            cursor: isDragging ? "grabbing" : "grab",
-            transform: isDragging ? "scale(1.05)" : "scale(1)",
-            transition: isDragging
-              ? "none"
-              : "left 120ms ease, top 120ms ease, transform 120ms ease, width 120ms ease, height 120ms ease",
-          }}
-        >
-          {isOpen ? (
-            <X className="h-5 w-5" />
-          ) : (
-            <MessageCircle className="h-5 w-5" />
-          )}
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={isOpen ? "收起聊天" : "打开聊天"}
+        aria-expanded={isOpen}
+        onClick={(event) => {
+          if (event.detail === 0 || !didDrag.current) toggleOpen();
+        }}
+        onPointerDown={startDrag}
+        onPointerMove={(event) => moveDrag(event, false)}
+        onPointerUp={(event) => moveDrag(event, true)}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setIsDragging(false);
+        }}
+        className={cn(
+          "fixed z-50 touch-none shadow-lg transition-all",
+          "flex items-center justify-center p-0",
+          isDocked ? "rounded-lg" : "rounded-full",
+          isOpen
+            ? "bg-zinc-600 hover:bg-zinc-700 text-white"
+            : "bg-orange-500 hover:bg-orange-600 text-white",
+          className
+        )}
+        style={{
+          left: x,
+          top: y,
+          width: bubbleWidth,
+          height: bubbleHeight,
+          cursor: isDragging ? "grabbing" : "grab",
+          transform: isDragging ? "scale(1.05)" : "scale(1)",
+          transition: isDragging
+            ? "none"
+            : "left 120ms ease, top 120ms ease, transform 120ms ease, width 120ms ease, height 120ms ease",
+        }}
+      >
+        {isOpen ? (
+          <X className="h-5 w-5" />
+        ) : (
+          <MessageCircle className="h-5 w-5" />
+        )}
+      </Button>
     </>
   );
 }

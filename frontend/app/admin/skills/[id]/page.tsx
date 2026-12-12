@@ -485,7 +485,7 @@ export default function SkillDetailPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>确认删除</AlertDialogTitle>
             <AlertDialogDescription>
-              删除后无法恢复，确定要删除技能 "{skill.name}" 吗？
+              删除后无法恢复，确定要删除技能“{skill.name}”吗？
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
