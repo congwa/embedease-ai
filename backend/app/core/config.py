@@ -304,12 +304,14 @@ class Settings(BaseSettings):
     # ========== Supervisor 多 Agent 编排配置 ==========
     # 全局开关（关闭后所有 Supervisor Agent 回退到单 Agent 模式）
     SUPERVISOR_ENABLED: bool = False
-    # 默认 Supervisor Agent ID（留空则使用默认 Agent）
+    # 协作须显式指定主 Agent 和允许咨询的专家。空名单禁止转交用户问题。
+    SUPERVISOR_EXPERT_IDS: list[str] = Field(default_factory=list, max_length=16)
     SUPERVISOR_DEFAULT_AGENT_ID: str | None = None
     # 意图分类超时（秒）
     SUPERVISOR_INTENT_TIMEOUT: float = 3.0
     # 是否允许多 Agent 协作（同时调用多个子 Agent）
     SUPERVISOR_ALLOW_MULTI_AGENT: bool = False
+    SUPERVISOR_CONSULT_TIMEOUT: float = Field(default=5.0, ge=0.5, le=30.0)
 
     # ========== OCR 配置 ==========
     # 总开关
