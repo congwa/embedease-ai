@@ -1,0 +1,62 @@
+# 真实模型只接收内置合成资料。维护者可按需在 main 运行，或显式启用主分支回归。
+name: Live answer evaluation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - backend/app/services/knowledge/**
+      - backend/app/services/agent/tools/knowledge/**
+      - backend/app/core/llm.py
+      - backend/app/core/chat_models/**
+      - backend/scripts/answer_corpus.py
+      - backend/scripts/evaluate_answers.py
+      - backend/uv.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-answers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  answers:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.AUTO_EVAL_ANSWERS == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.13"
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --locked
+      - name: Evaluate synthetic questions against the configured model
+        env:
+          LLM_PROVIDER: ${{ vars.EVAL_LLM_PROVIDER }}
+          LLM_CHAT_MODEL: ${{ vars.EVAL_LLM_CHAT_MODEL }}
+          LLM_BASE_URL: ${{ vars.EVAL_LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.EVAL_LLM_API_KEY }}
+          MODELS_DEV_ENABLED: "false"
+          LOG_LEVEL: WARNING
+        run: |
+          : "${LLM_API_KEY:?Missing EVAL_LLM_API_KEY}"
+          : "${LLM_BASE_URL:?Missing EVAL_LLM_BASE_URL}"
+          : "${LLM_PROVIDER:?Missing EVAL_LLM_PROVIDER}"
+          : "${LLM_CHAT_MODEL:?Missing EVAL_LLM_CHAT_MODEL}"
+          .venv/bin/python -m scripts.evaluate_answers --live --report "$RUNNER_TEMP/answers.json"
+      - name: Summarize results without storing responses
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/answers.json" ]]; then
+            jq -r '"Passed \(.passed)/\(.total)\n", (.results[] | "- \(.case) · \(if .failures == [] then "pass" else (.failures | join(", ")) end)")' "$RUNNER_TEMP/answers.json" >> "$GITHUB_STEP_SUMMARY"
+          fi

@@ -8,6 +8,8 @@
 
 [按 Agent 配置模型降级、超时和故障注入测试](../docs/model-fallback.md)
 
+[知识库回归与真实模型评测](../docs/answer-evaluation.md)提供离线命令、真实模型开关和逐题 JSON 报告。
+
 [访客消息流的来源隔离、配置与回归测试](../docs/agent-reply-stream.md)
 
 ## 快速开始
