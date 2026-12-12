@@ -157,12 +157,17 @@ export default function MiddlewareConfigPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-base">上下文压缩</CardTitle>
+              <CardTitle>
+                <Label htmlFor="summary-enabled" className="text-base font-semibold">
+                  上下文压缩
+                </Label>
+              </CardTitle>
               <CardDescription>
                 当消息历史过长时自动摘要，保持上下文连贯性
               </CardDescription>
             </div>
             <Switch
+              id="summary-enabled"
               checked={getBoolValue("summarization_enabled")}
               onCheckedChange={(v) => handleChange("summarization_enabled", v)}
             />
@@ -170,6 +175,25 @@ export default function MiddlewareConfigPage() {
         </CardHeader>
         {getBoolValue("summarization_enabled") && (
           <CardContent className="space-y-4">
+            {/* 事实仅用于本次会话的摘要，停用上下文压缩时保留设置。 */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="summary-facts-enabled">保留关键信息</Label>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  在当前会话中保留用户明确提供的预算、订单号和偏好，标记待核实事项。
+                  <br className="hidden sm:block" />
+                  用户更正或撤回后，旧值失效。商品价格和订单处理结果需重新查询。
+                </p>
+              </div>
+              <Switch
+                id="summary-facts-enabled"
+                checked={getBoolValue("summarization_facts_enabled")}
+                onCheckedChange={(v) => handleChange("summarization_facts_enabled", v)}
+              />
+            </div>
+
+            <Separator />
+
             <div className="space-y-2">
               <Label className="text-sm font-medium">触发条件</Label>
               <div className="grid gap-4 sm:grid-cols-2">

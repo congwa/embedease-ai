@@ -152,6 +152,9 @@ class MiddlewareFlagsSchema(BaseModel):
 
     # ========== 上下文压缩配置 ==========
     summarization_enabled: bool | None = Field(default=None, description="上下文压缩")
+    summarization_facts_enabled: bool | None = Field(
+        default=None, description="在上下文压缩中保留用户明确的会话条件，默认关闭"
+    )
     summarization_trigger_messages: int | None = Field(
         default=None, ge=10, le=500, description="触发压缩的消息数阈值"
     )

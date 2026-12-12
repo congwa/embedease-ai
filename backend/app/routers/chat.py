@@ -28,6 +28,7 @@ from app.services.agent.core.config import (
     AgentConfigLoader,
     get_or_create_default_agent,
 )
+from app.services.agent.middleware.handoff_facts import handoff_user_metadata
 from app.services.chat_runs import chat_run_coordinator
 from app.services.chat_stream_adapter import (
     get_agent_service,
@@ -144,6 +145,9 @@ async def _chat(request_data: ChatRequest, request: Request):
             extra_metadata = {
                 "images": [img.model_dump() for img in request_data.images]  # type: ignore
             }
+        if handoff_state == HandoffState.HUMAN.value:
+            # 仅由服务端标记人工接管期间的用户消息，同时保留图片附件。
+            extra_metadata = {**(extra_metadata or {}), **handoff_user_metadata()}
 
         # 保存用户消息
         user_message = await conversation_service.add_message(

@@ -85,15 +85,15 @@ class TestUserSendMessageHandler:
         created_at = datetime(2026, 4, 2, 19, 0, 0)
         conn = SimpleNamespace(
             id="user_conn_human",
+            role=WSRole.USER,
             identity="user_123",
             conversation_id="conv_123",
         )
         services = SimpleNamespace(
             handoff=SimpleNamespace(
-                get_handoff_state=AsyncMock(return_value="human"),
-            ),
-            conversation_repo=SimpleNamespace(
-                get_online_status=AsyncMock(return_value={"agent_online": True}),
+                get_conversation=AsyncMock(
+                    return_value=SimpleNamespace(user_id="user_123", handoff_state="human", agent_online=True)
+                ),
             ),
             conversation=SimpleNamespace(
                 add_message=AsyncMock(
@@ -140,16 +140,16 @@ class TestUserSendMessageHandler:
         created_at = datetime(2026, 4, 2, 19, 5, 0)
         conn = SimpleNamespace(
             id="user_conn_ai",
+            role=WSRole.USER,
             identity="user_123",
             conversation_id="conv_123",
         )
         services = SimpleNamespace(
             handoff=SimpleNamespace(
-                get_handoff_state=AsyncMock(return_value="ai"),
+                get_conversation=AsyncMock(
+                    return_value=SimpleNamespace(user_id="user_123", handoff_state="ai", agent_online=False)
+                ),
                 notify_new_message=AsyncMock(return_value=None),
-            ),
-            conversation_repo=SimpleNamespace(
-                get_online_status=AsyncMock(return_value={"agent_online": False}),
             ),
             conversation=SimpleNamespace(
                 add_message=AsyncMock(
