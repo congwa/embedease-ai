@@ -131,6 +131,9 @@ class MiddlewareFlagsSchema(BaseModel):
 
     # ========== 基础开关 ==========
     todo_enabled: bool | None = Field(default=None, description="TODO 规划中间件")
+    product_tool_search_enabled: bool | None = Field(
+        default=False, description="仅允许普通导购 Agent 按需搜索已授权的低频工具"
+    )
     tool_retry_enabled: bool | None = Field(default=None, description="工具重试")
     tool_limit_enabled: bool | None = Field(default=None, description="工具调用限制")
     memory_enabled: bool | None = Field(default=None, description="记忆系统")

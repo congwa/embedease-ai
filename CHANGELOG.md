@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - 知识库文档上传、版本化入库、重建与删除流程，以及带出处的检索和原文引用能力。
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
+- 商品推荐 Agent 可试用[中文导购工具搜索](docs/product-tool-search.md)，只在授权范围内按需加载低频工具，每轮重新校验，默认关闭。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
 
 ## [0.1.18] - 2025-02-12
