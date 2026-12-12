@@ -238,8 +238,9 @@ class Settings(BaseSettings):
     # 主模型失败时自动切换备用模型，提高可用性
     AGENT_MODEL_FALLBACK_ENABLED: bool = False  # 是否启用 ModelFallbackMiddleware
     # 备选模型列表（JSON 数组），格式: ["provider:model_name", ...]
-    # 按优先级排序，主模型失败后依次尝试
+    # 选取当前提供商第一个不同于主模型的候选
     AGENT_MODEL_FALLBACK_MODELS: str = "[]"
+    AGENT_MODEL_FALLBACK_TIMEOUT_SECONDS: float = Field(default=60, gt=0, le=600)
 
     # ========== Agent 模型调用限制中间件配置 ==========
     # 限制模型调用次数，防止死循环和成本失控

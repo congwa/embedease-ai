@@ -21,6 +21,7 @@ def get_chat_model(
     api_key: str | None = None,
     base_url: str | None = None,
     temperature: float | None = None,
+    max_retries: int | None = None,
 ) -> BaseChatModel:
     """获取聊天模型
 
@@ -29,6 +30,7 @@ def get_chat_model(
         provider: 可选，覆盖默认提供商
         api_key: 可选，覆盖默认 API Key
         base_url: 可选，覆盖默认 Base URL
+        max_retries: 主备模型由业务层控制尝试次数时传 0，关闭 SDK 自动重试。
         temperature: 可选，模型温度（爬虫等场景建议使用 0 以获得稳定输出）
 
     支持的提供商：OpenAI、Anthropic、DeepSeek、SiliconFlow 等
@@ -76,6 +78,8 @@ def get_chat_model(
     # ModelRegistry 会自动根据模型特征选择合适的实现（完全无感知）
     # 从 profile 中提取参数（如果存在）
     model_kwargs = {}
+    if max_retries is not None:
+        model_kwargs["max_retries"] = max_retries
     # 优先使用显式传入的 temperature，否则从 profile 中获取
     if temperature is not None:
         model_kwargs["temperature"] = temperature

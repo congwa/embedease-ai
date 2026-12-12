@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.prompts.registry import get_default_prompt_content
+from app.core.model_fallback import fallback_enabled, select_fallback
 from app.schemas.effective_config import (
     EffectiveConfigResponse,
     EffectiveHealth,
@@ -28,7 +28,6 @@ from app.schemas.effective_config import (
 )
 from app.services.agent.core.config import (
     DEFAULT_PROMPTS,
-    DEFAULT_TOOL_CATEGORIES,
     DEFAULT_TOOL_POLICIES,
     AgentConfigLoader,
 )
@@ -77,7 +76,10 @@ class EffectiveConfigBuilder:
         system_prompt = self._build_system_prompt(agent)
         skills = self._build_skills(agent.type, test_message)
         tools = self._build_tools(agent_config, include_filtered) if agent_config else EffectiveTools(enabled=[], filtered=[])
-        middlewares = self._build_middlewares(agent_config, include_filtered) if agent_config else EffectiveMiddlewares(pipeline=[], disabled=[])
+        middlewares = (
+            await self._build_middlewares(agent_config, include_filtered)
+            if agent_config else EffectiveMiddlewares(pipeline=[], disabled=[])
+        )
         knowledge = self._build_knowledge(agent)
         policies = self._build_policies(agent)
         health = self._build_health(system_prompt, skills, tools, middlewares, knowledge)
@@ -251,7 +253,7 @@ class EffectiveConfigBuilder:
 
         return EffectiveTools(enabled=enabled, filtered=filtered)
 
-    def _build_middlewares(
+    async def _build_middlewares(
         self,
         config: Any,
         include_filtered: bool,
@@ -261,6 +263,13 @@ class EffectiveConfigBuilder:
         disabled: list[MiddlewareInfo] = []
 
         flags = config.middleware_flags
+        # 仅核对配置，不在预览时初始化模型或请求供应商。
+        backup = None
+        if fallback_enabled(config):
+            from app.services.system_config import get_effective_llm_config
+
+            llm = await get_effective_llm_config(self._session)
+            backup = select_fallback(config, llm.provider, llm.chat_model)
 
         # 中间件定义列表
         middleware_defs = [
@@ -281,6 +290,17 @@ class EffectiveConfigBuilder:
                 "params": {
                     "enabled": settings.RESPONSE_SANITIZATION_ENABLED,
                     "custom_message": settings.RESPONSE_SANITIZATION_CUSTOM_MESSAGE,
+                },
+            },
+            {
+                "name": "ModelFallback",
+                "order": 26,
+                "check": lambda: backup is not None,
+                "flag_key": "model_fallback_enabled",
+                "settings_key": "AGENT_MODEL_FALLBACK_ENABLED",
+                "params": {
+                    "max_fallbacks": 1,
+                    "timeout_seconds": settings.AGENT_MODEL_FALLBACK_TIMEOUT_SECONDS,
                 },
             },
             {
@@ -379,6 +399,9 @@ class EffectiveConfigBuilder:
             source = self._get_source(flags, mdef["flag_key"], mdef["settings_key"])
             reason = None if is_enabled else self._get_disable_reason(flags, mdef["flag_key"], mdef["settings_key"])
 
+            if mdef["name"] == "ModelFallback" and fallback_enabled(config) and not backup:
+                reason = "当前提供商没有可用的备用模型配置"
+
             info = MiddlewareInfo(
                 name=mdef["name"],
                 order=mdef["order"],
@@ -454,6 +477,7 @@ class EffectiveConfigBuilder:
             ("summarization_enabled", "AGENT_SUMMARIZATION_ENABLED"),
             ("noise_filter_enabled", "AGENT_NOISE_FILTER_ENABLED"),
             ("tool_retry_enabled", "AGENT_TOOL_RETRY_ENABLED"),
+            ("model_fallback_enabled", "AGENT_MODEL_FALLBACK_ENABLED"),
         ]
 
         for flag_key, settings_key in flag_keys:

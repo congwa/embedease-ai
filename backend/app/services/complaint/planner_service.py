@@ -12,6 +12,7 @@ from __future__ import annotations
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.core.model_fallback import ModelTurn
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.complaint import ComplaintTriageResult, PlannerDecision
 
@@ -49,6 +50,7 @@ class PlannerService:
         ticket: ComplaintTicket,
         triage_result: ComplaintTriageResult,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
     ) -> PlannerDecision:
         """根据当前 ticket 和 triage 结果生成本轮执行计划。
 
@@ -56,6 +58,7 @@ class PlannerService:
         """
         try:
             return await self._plan_with_llm(
+                model_turn=model_turn,
                 ticket=ticket,
                 triage_result=triage_result,
                 last_user_message=last_user_message,
@@ -63,7 +66,7 @@ class PlannerService:
         except Exception as e:
             logger.warning(
                 "LLM planner 失败，降级为规则引擎",
-                error=str(e),
+                error_type=type(e).__name__,
             )
             return self._plan_with_rules(
                 ticket=ticket,
@@ -77,6 +80,7 @@ class PlannerService:
         ticket: ComplaintTicket,
         triage_result: ComplaintTriageResult,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
     ) -> PlannerDecision:
         """使用 LLM 结构化输出生成规划决策。
 
@@ -86,9 +90,6 @@ class PlannerService:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         from app.core.llm import get_chat_model
-
-        llm = get_chat_model()
-        structured_llm = llm.with_structured_output(PlannerDecision)
 
         slot_summary = (
             "、".join(f"{k}={v}" for k, v in (ticket.slot_data or {}).items())
@@ -127,7 +128,13 @@ class PlannerService:
             HumanMessage(content=last_user_message),
         ]
 
-        result = await structured_llm.ainvoke(messages)
+        if model_turn:
+            result = await model_turn.invoke(
+                lambda model: model.with_structured_output(PlannerDecision).ainvoke(messages),
+                structured=True,
+            )
+        else:
+            result = await get_chat_model().with_structured_output(PlannerDecision).ainvoke(messages)
 
         if not isinstance(result, PlannerDecision):
             raise ValueError(f"LLM 输出无效，类型为 {type(result)}")

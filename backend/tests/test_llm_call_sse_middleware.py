@@ -7,9 +7,9 @@ import pytest
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
+from langgraph_agent_kit import ChatContext
 
 from app.services.agent.middleware.llm_call_sse import SSEMiddleware
-from langgraph_agent_kit import ChatContext
 
 
 @dataclass
@@ -101,4 +101,4 @@ async def test_sse_middleware_emits_end_on_error() -> None:
     assert len(emitter.events) == 2
     assert emitter.events[0]["type"] == "llm.call.start"
     assert emitter.events[1]["type"] == "llm.call.end"
-    assert emitter.events[1]["payload"].get("error") == "boom"
+    assert emitter.events[1]["payload"].get("error") == "RuntimeError"
