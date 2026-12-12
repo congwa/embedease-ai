@@ -6,6 +6,8 @@
 
 [按 Agent 配置模型降级、超时和故障注入测试](../docs/model-fallback.md)
 
+[访客消息流的来源隔离、配置与回归测试](../docs/agent-reply-stream.md)
+
 ## 快速开始
 
 ### 1. 安装依赖

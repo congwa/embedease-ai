@@ -153,6 +153,9 @@ class Settings(BaseSettings):
     # 缓存 TTL（秒），超过后触发版本校验，0 表示禁用 TTL（仅依赖手动失效）
     AGENT_CACHE_TTL_SECONDS: float = 60.0
 
+    # 使用统一消息流的单 Agent 白名单。默认空，修改后重启进程以重建图。
+    AGENT_REPLY_STREAM_IDS: list[str] = Field(default_factory=list)
+
     # ========== Agent 工具执行配置 ==========
     # 工具串行执行：当模型一次返回多个 tool_calls 时，是否强制按顺序执行（而非并行）
     AGENT_SERIALIZE_TOOLS: bool = True

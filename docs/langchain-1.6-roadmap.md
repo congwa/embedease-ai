@@ -18,8 +18,8 @@
 - 沿用 Python 3.13、当前产品和 Agent Kit 版本。进入 `backend/` 执行 `uv sync --locked`，以 [uv.lock](../backend/uv.lock) 为准。工作区的 Agent Kit 明确声明了直接导入的 OpenAI 适配器。
 - 保留 `langchain-qdrant 1.1.0` 和 `qdrant-client 1.17.1`。[适配器 1.2.0 的依赖声明](https://github.com/langchain-ai/langchain/blob/langchain-qdrant%3D%3D1.2.0/libs/partners/qdrant/pyproject.toml)要求客户端低于 1.16.0，与项目要求的最低版本 1.17.1 冲突。后续以支持当前客户端的适配器发布为升级条件，同时复测商品、知识库和记忆集合。
 - 意图、技能、网页提取及记忆读取 [message.text](https://reference.langchain.com/python/langchain-core/messages/base/BaseMessage/text)，支持纯字符串与分块正文。普通聊天和客诉执行器通过 [Agent Kit](../backend/packages/langgraph-agent-kit/README.md) 识别 `refusal` 块、额外拒答字段及 `normalized_finish_reason`。客诉执行器不会将拒答算作任务完成。普通文本里的拒绝措辞仍由业务规则判断。
-- 保持 `astream(stream_mode="messages")`、现有 SSE、WebSocket 和两个前端 SDK 契约。沿用当前检查点格式，未切换增量存储。用同一临时 SQLite 文件依次验证旧版写入、新版续聊、旧版再续聊，三轮读回 2、4、6 条消息。发布前应备份实际检查点，回滚时成对恢复代码和锁文件，先用快照副本抽查历史会话。
-- 本次没有启用下面的实验性中间件，也没有接入外部订单系统或自动执行赔付。
+- 普通 Agent 支持按 ID 开启[消息流隔离](agent-reply-stream.md)，沿用 SSE、WebSocket 和两个前端 SDK 契约。沿用当前检查点格式，未切换增量存储。用同一临时 SQLite 文件依次验证旧版写入、新版续聊、旧版再续聊，三轮读回 2、4、6 条消息。发布前应备份实际检查点，回滚时成对恢复代码和锁文件，先用快照副本抽查历史会话。
+- 实验能力按功能单独启用。升级或切换消息模式不会自动执行赔付。
 
 ## 为什么按两条路径设计
 
@@ -38,7 +38,7 @@
 | [LangChain 1.5](https://docs.langchain.com/oss/python/releases/changelog) | Decisions API 提供分类和评分，模型路由中间件仍为 Beta，摘要可传 `summarizer` | 分类器先旁路打分，不能覆盖转人工和授权规则。摘要保留问题单约束 |
 | [逐项审批](https://docs.langchain.com/oss/python/langchain/human-in-the-loop) · 1.4.6 | `interrupt_mode="per_call"` 为每个工具调用提供独立中断及决策结构 | 只用于需要审批的实际操作。用户主动转人工不必等待审批 |
 | [MCPAdapter](https://docs.langchain.com/oss/python/langchain/mcp) · 1.4，Beta | 可通过 `langchain[mcp]` 连接工具服务并处理补充输入 | 有可用业务接口后先试只读查询，当前不额外安装 |
-| [事件流 v3](https://docs.langchain.com/oss/python/langchain/event-streaming) 与 [Core 1.7 迁移说明](https://docs.langchain.com/oss/python/releases/changelog) | 分开读取消息、工具、状态。新工具参数事件只含本次增量 | 按调用 ID 拼接，完成后解析。避免重复拼接、重复执行或把内部事件透传给访客 |
+| [流式模式](https://docs.langchain.com/oss/python/langchain/streaming)和[迁移指南](https://docs.langchain.com/oss/python/migrate/event-streaming) | 事件流 v3 已弃用。使用 `astream(version="v2")` 在一次运行中读取模型、工具和状态更新 | 已按 Agent 开放试用。由框架组装工具参数，业务层核对调用 ID、来源和结果，避免重复执行及内部消息外发 |
 | [LangGraph 1.3](https://github.com/langchain-ai/langgraph/releases/tag/1.3.0) 与[容错策略](https://docs.langchain.com/oss/python/langgraph/fault-tolerance) | 消息流性能优化、异步节点总超时与空闲超时、重试 | 现有图保留消息模式。只有迁入异步图节点的步骤才使用节点级超时，业务写入另做幂等 |
 
 ## 商品工具按需加载实验
@@ -121,4 +121,4 @@
 
 每个工作包单独提 PR。先用固定样本回放，再开放给一个测试 Agent，按会话保持同一配置，最后小流量验证。记录模型调用数、工具命中、首字和完成耗时、每个成功任务的费用、审查结果和升级原因。缺失用量标为未知，日志只保留脱敏标识。
 
-事件流 v3 可先用已录制的脱敏事件验证映射，避免为对照重复执行真实工具。按 [SDK 同步约定](SDK_SYNC.md) 检查主站与嵌入组件。商品卡片、引用、唯一终态、断线取消、[会话隔离](agent-concurrency.md) 都保持一致后再替换内部实现。任何跨用户泄露、越权操作或重复写入都应立即停止试点。
+[消息流隔离](agent-reply-stream.md)先用合成模型、脱敏事件和临时检查点验证，禁止为对照重复执行真实工具。按 [SDK 同步约定](SDK_SYNC.md) 检查主站与嵌入组件。商品卡片、引用、唯一终态、断线取消、[会话隔离](agent-concurrency.md) 都保持一致后再替换内部实现。任何跨用户泄露、越权操作或重复写入都应立即停止试点。

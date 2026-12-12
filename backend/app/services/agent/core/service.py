@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph_agent_kit import ChatContext
@@ -301,7 +301,19 @@ class AgentService:
         context.rag_sources.clear()
         context.rag_context_chars = 0
         context.model_deadline = None
-        handler = BusinessResponseHandler(
+        graph_config = getattr(agent, "config", None)
+        metadata = graph_config.get("metadata") if isinstance(graph_config, dict) else None
+        use_reply_stream = isinstance(metadata, dict) and metadata.get("reply_stream_v2") is True
+        handler_class = BusinessResponseHandler
+        if use_reply_stream:
+            from app.services.agent.streams.message_stream import (
+                ReplyStreamHandler,
+                stream_messages,
+            )
+
+            handler_class = ReplyStreamHandler
+
+        handler = handler_class(
             emitter=emitter,
             conversation_id=conversation_id,
             context=context,
@@ -312,14 +324,25 @@ class AgentService:
         agent_config: dict[str, Any] = {"configurable": {"thread_id": conversation_id}}
 
         try:
-            async for item in agent.astream(
-                agent_input,
-                config=agent_config,
-                context=context,
-                stream_mode="messages",
-            ):
-                msg = item[0] if isinstance(item, (tuple, list)) and item else item
-                await handler.handle_message(msg)
+            if use_reply_stream:
+                # 执行过程中不可切换回旧协议。重跑会重复调用工具或写入消息。
+                await stream_messages(
+                    agent, agent_input, config=agent_config, context=context, handler=handler
+                )
+            else:
+                async for item in agent.astream(
+                    agent_input,
+                    config=agent_config,
+                    context=context,
+                    stream_mode="messages",
+                ):
+                    msg = item[0] if isinstance(item, (tuple, list)) and item else item
+                    # 摘要节点和工具内部也可能调用模型，不把它们的输出当作客户答复。
+                    if isinstance(item, (tuple, list)) and len(item) > 1 and isinstance(item[1], dict):
+                        node = item[1].get("langgraph_node")
+                        if node and node != ("tools" if isinstance(msg, ToolMessage) else "model"):
+                            continue
+                    await handler.handle_message(msg)
 
             await handler.finalize()
 
