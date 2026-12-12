@@ -10,11 +10,11 @@ from typing import Any
 from langchain_core.messages import AIMessage, AIMessageChunk
 
 from langgraph_agent_kit.streaming.content_types import (
-    is_text_block,
+    get_block_type,
     is_reasoning_block,
+    is_text_block,
     is_tool_call_block,
     is_tool_call_chunk_block,
-    get_block_type,
 )
 
 __all__ = [
@@ -42,13 +42,29 @@ class ParsedContent:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     tool_call_chunks: list[dict[str, Any]] = field(default_factory=list)
     other_blocks: list[dict[str, Any]] = field(default_factory=list)
+    # 有些流只在结束时标记拒答，不能将其与没有输出的正常工具调用混为一谈。
+    refused: bool = False
+
+    def reply_text(self, *, has_content: bool = False) -> str:
+        """将显式拒答单独提供给展示层，业务层不能把它当作已完成的任务。"""
+        if not self.refused:
+            return self.text
+        reason = "".join(
+            block["refusal"]
+            for block in self.other_blocks
+            if block.get("type") == "refusal" and isinstance(block.get("refusal"), str)
+        )
+        if reason.strip():
+            return reason
+        # 结束块有时只带拒答标记，已有可见内容时不重复追加提示。
+        return "" if has_content else "抱歉，我无法回应这个请求。"
     
     @property
     def text(self) -> str:
         """合并所有文本块的内容"""
         return "".join(
-            block.get("text", "") 
-            for block in self.text_blocks 
+            block.get("text", "")
+            for block in self.text_blocks
             if isinstance(block.get("text"), str)
         )
     
@@ -56,8 +72,8 @@ class ParsedContent:
     def reasoning(self) -> str:
         """合并所有推理块的内容"""
         return "".join(
-            block.get("reasoning", "") 
-            for block in self.reasoning_blocks 
+            block.get("reasoning", "")
+            for block in self.reasoning_blocks
             if isinstance(block.get("reasoning"), str)
         )
     
@@ -84,6 +100,7 @@ class ParsedContent:
             tool_calls=self.tool_calls + other.tool_calls,
             tool_call_chunks=self.tool_call_chunks + other.tool_call_chunks,
             other_blocks=self.other_blocks + other.other_blocks,
+            refused=self.refused or other.refused,
         )
 
 
@@ -140,9 +157,22 @@ def parse_content_blocks(message: AIMessage | AIMessageChunk) -> ParsedContent:
         elif is_tool_call_chunk_block(block):
             result.tool_call_chunks.append(block)
         else:
+            if get_block_type(block) == "refusal":
+                result.refused = True
             # 其他类型（image, audio, non_standard 等）
             result.other_blocks.append(block)
     
+    # 部分 OpenAI 兼容响应只在额外字段保留拒答正文，流末块则可能只给结束原因。
+    if not result.refused:
+        extra = getattr(message, "additional_kwargs", None) or {}
+        metadata = getattr(message, "response_metadata", None) or {}
+        refusal = extra.get("refusal")
+        if isinstance(refusal, str) and refusal:
+            result.other_blocks.append({"type": "refusal", "refusal": refusal})
+            result.refused = True
+        elif metadata.get("normalized_finish_reason") == "refusal":
+            result.refused = True
+
     return result
 
 

@@ -5,8 +5,9 @@ description = "LangGraph Agent Streaming SDK - 统一的流式聊天 Agent 框�
 requires-python = ">=3.11"
 dependencies = [
     "anyio>=4.0.0",
-    "langchain-core>=0.3.0",
-    "langgraph>=0.2.0",
+    "langchain-core>=1.9.4",
+    "langchain-openai>=1.8.9",
+    "langgraph>=1.3.3",
     "pydantic>=2.0.0",
 ]
 

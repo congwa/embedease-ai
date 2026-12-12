@@ -7,10 +7,10 @@ import logging
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from dotenv import load_dotenv
-from typing import Any
 
 # 先加载 .env 文件（在模块导入时就加载，确保 requires_api 标记能正确读取配置）
 _env_path = Path(__file__).parents[3] / ".env"
@@ -125,4 +125,4 @@ async def invoke_llm(model: Any, system_prompt: str, user_message: str) -> str:
     ]
 
     response = await model.ainvoke(messages)
-    return response.content
+    return response.text

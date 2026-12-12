@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.schemas.agent import AgentConfig
 from app.schemas.chat import ChatRequest
 from app.schemas.complaint import (
     ComplaintReviewStatus,
@@ -130,15 +131,31 @@ def close_background_task(coro):
     return MagicMock()
 
 
+@pytest.fixture
+def complaint_db():
+    """模拟已绑定客诉 Agent 的会话与异步配置读取，覆盖路由的归属校验。"""
+    db = MagicMock()
+    db.get = AsyncMock(return_value=MagicMock(user_id="user_123", agent_id="agent_123"))
+    config = AgentConfig(
+        agent_id="agent_123",
+        name="售后客服",
+        type="custom",
+        system_prompt="处理售后问题",
+        business_domain="complaint",
+    )
+    with patch("app.routers.chat.AgentConfigLoader.load_config", return_value=config) as load:
+        yield db
+        load.assert_awaited_once_with(config.agent_id)
+
+
 @pytest.mark.anyio
 class TestChatComplaintRouter:
     """测试 chat 路由在投诉模式下的关键分支。"""
 
-    async def test_chat_route_uses_complaint_stream_in_ai_mode(self):
+    async def test_chat_route_uses_complaint_stream_in_ai_mode(self, complaint_db):
         """测试 AI 模式下会走 complaint orchestrator 和 complaint stream。"""
         from app.routers.chat import chat
 
-        outer_db = MagicMock()
         stream_db = MagicMock()
         outer_conversation_service = MagicMock()
         outer_conversation_service.add_message = AsyncMock(
@@ -154,7 +171,7 @@ class TestChatComplaintRouter:
 
         with patch(
             "app.routers.chat.get_db_context",
-            new=build_db_context(outer_db, stream_db),
+            new=build_db_context(complaint_db, MagicMock(), stream_db),
         ), patch(
             "app.routers.chat.ConversationService",
             side_effect=[outer_conversation_service, stream_conversation_service],
@@ -190,11 +207,10 @@ class TestChatComplaintRouter:
             mock_complaint_orchestrator.handle_user_message.assert_awaited_once()
             MockComplaintStream.assert_called_once()
 
-    async def test_chat_route_skips_complaint_orchestrator_in_human_mode(self):
+    async def test_chat_route_skips_complaint_orchestrator_in_human_mode(self, complaint_db):
         """测试人工模式下不会再触发 complaint orchestrator。"""
         from app.routers.chat import chat
 
-        outer_db = MagicMock()
         outer_conversation_service = MagicMock()
         outer_conversation_service.add_message = AsyncMock(
             return_value=MagicMock(id="msg_123")
@@ -202,7 +218,7 @@ class TestChatComplaintRouter:
 
         with patch(
             "app.routers.chat.get_db_context",
-            new=build_db_context(outer_db),
+            new=build_db_context(complaint_db),
         ), patch(
             "app.routers.chat.ConversationService",
             return_value=outer_conversation_service,
