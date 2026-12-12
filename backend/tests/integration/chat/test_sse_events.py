@@ -57,6 +57,7 @@ class TestSSEEventsIntegration:
         注意：为避免 SQLite 嵌套连接死锁，先初始化 agent_service
         """
         import asyncio
+
         from app.core.database import get_db_context
         from app.services.agent.core.service import agent_service
         from app.services.chat_stream import ChatStreamOrchestrator

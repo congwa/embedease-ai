@@ -3,6 +3,7 @@
 测试查找相似商品工具的模型和逻辑。
 """
 
+from app.services.agent.tools.product.similar import find_similar_products
 
 
 class TestFindSimilarProductsInput:
@@ -15,9 +16,10 @@ class TestFindSimilarProductsInput:
 
     def test_with_limit(self):
         """测试带限制数量"""
-        product_id = "P001"
-        limit = 5
-        assert limit > 0
+        args = find_similar_products.tool_call_schema.model_validate(
+            {"product_id": "P001", "top_k": 3}
+        )
+        assert (args.product_id, args.top_k) == ("P001", 3)
 
     def test_with_similarity_threshold(self):
         """测试带相似度阈值"""

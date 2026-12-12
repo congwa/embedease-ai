@@ -5,6 +5,8 @@
 
 import json
 
+from app.services.agent.tools.product.filter_price import filter_by_price
+
 
 class TestFilterByPriceInput:
     """测试价格筛选输入"""
@@ -17,9 +19,8 @@ class TestFilterByPriceInput:
 
     def test_zero_min_price(self):
         """测试最低价为零"""
-        min_price = 0
-        max_price = 100
-        assert min_price == 0
+        args = filter_by_price.tool_call_schema.model_validate({"min_price": 0, "max_price": 100})
+        assert (args.min_price, args.max_price) == (0, 100)
 
     def test_same_min_max_price(self):
         """测试最低价等于最高价"""
@@ -29,15 +30,13 @@ class TestFilterByPriceInput:
 
     def test_no_max_price(self):
         """测试无最高价限制"""
-        min_price = 100
-        max_price = None
-        assert max_price is None
+        args = filter_by_price.tool_call_schema.model_validate({"min_price": 100})
+        assert (args.min_price, args.max_price) == (100, None)
 
     def test_no_min_price(self):
         """测试无最低价限制"""
-        min_price = None
-        max_price = 500
-        assert min_price is None
+        args = filter_by_price.tool_call_schema.model_validate({"max_price": 500})
+        assert (args.min_price, args.max_price) == (None, 500)
 
 
 class TestFilterByPriceOutput:

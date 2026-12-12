@@ -1,10 +1,9 @@
 """Prompt API 路由测试"""
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from app.prompts.schemas import PromptResponse, PromptSource
 
@@ -97,7 +96,7 @@ class TestPromptSchemas:
 
     def test_prompt_create_required_fields(self):
         """测试 PromptCreate 必填字段"""
-        from app.prompts.schemas import PromptCreate, PromptCategory
+        from app.prompts.schemas import PromptCategory, PromptCreate
 
         create = PromptCreate(
             key="custom.test",

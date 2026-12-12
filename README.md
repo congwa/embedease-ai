@@ -738,10 +738,10 @@ pnpm lint              # 前端
 
 | 任务 | 环境 | 每次运行的检查 |
 | --- | --- | --- |
-| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
+| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、全库 Ruff、完整 pytest 目录、商品稳定性和聊天并发脚本 |
 | `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
 
-Ruff 和 ESLint 检查改动文件的全文。PR 比较目标分支与模拟合并结果，推送比较推送前后，手动运行比较所选提交与第一父提交。仓库仍有历史 lint 错误，修改旧文件时需一并处理该文件的报错。
+静态检查使用仓库锁定的 Ruff 和 ESLint 版本。PR 运行在 GitHub 生成的模拟合并结果上，因此也能发现与目标分支一起构建时出现的问题。
 
 CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#postgresql) 启动一次性测试实例，只监听临时目录中的 Unix 套接字。通过 `CHECKPOINT_TEST_POSTGRES_DSN` 为检查点测试提供独立数据库。普通测试继续使用 SQLite。本地需要跑 PostgreSQL 回归时，将该变量指向专用测试库。
 
@@ -751,6 +751,7 @@ CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-image
 cd backend
 uv sync --locked --python 3.13
 uv pip check --python .venv/bin/python
+uv run --locked ruff check .
 uv run --locked pytest tests/ -q -rs -o addopts="" -o log_cli=false
 uv run --locked python scripts/verify_product_stability.py
 uv run --locked python scripts/verify_chat_concurrency.py

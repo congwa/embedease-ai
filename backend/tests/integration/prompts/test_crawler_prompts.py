@@ -4,15 +4,16 @@
 """
 
 import json
+
 import pytest
 
+from app.prompts.registry import get_default_prompt_content
 from tests.integration.prompts.conftest import (
     integration,
     invoke_llm,
     requires_api,
     slow,
 )
-from app.prompts.registry import get_default_prompt_content
 
 
 @pytest.mark.anyio

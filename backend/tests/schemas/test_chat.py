@@ -1,7 +1,5 @@
 """Chat Schema 测试"""
 
-import pytest
-from pydantic import ValidationError
 
 from app.schemas.chat import ChatRequest, ImageAttachment
 

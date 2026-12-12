@@ -7,12 +7,12 @@ import pytest
 from pydantic import ValidationError
 
 from app.schemas.system_config import (
+    PROVIDER_PRESETS,
     ConfigTestRequest,
     EmbeddingConfigBase,
     FullConfigUpdate,
     LLMConfigBase,
     ProviderPreset,
-    PROVIDER_PRESETS,
     QuickConfigUpdate,
     RerankConfigBase,
     SystemConfigRead,

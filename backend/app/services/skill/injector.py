@@ -9,8 +9,9 @@ from app.core.logging import get_logger
 from app.services.skill.registry import SkillRegistry
 
 if TYPE_CHECKING:
-    from app.models.skill import Skill
     from langgraph_agent_kit import DomainEmitter
+
+    from app.models.skill import Skill
 
 logger = get_logger("skill.injector")
 

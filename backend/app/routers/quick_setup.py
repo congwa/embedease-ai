@@ -30,7 +30,6 @@ from app.schemas.quick_setup import (
     QuickSetupState,
     QuickSetupStateUpdate,
     ServiceHealthItem,
-    SetupLevel,
 )
 from app.services.quick_setup.checklist import get_checklist_service
 from app.services.quick_setup.configurators import get_all_configurators, get_configurator
@@ -125,8 +124,8 @@ async def set_setup_mode(mode: str, db: AsyncSession = Depends(get_db_session)):
     state = state_manager.set_mode(mode)
     
     # 更新全局 Supervisor 配置
-    from app.services.system_config import SupervisorGlobalConfigService
     from app.schemas.system_config import SupervisorGlobalConfigUpdate
+    from app.services.system_config import SupervisorGlobalConfigService
     
     supervisor_service = SupervisorGlobalConfigService(db)
     await supervisor_service.update_config(
@@ -161,10 +160,18 @@ async def complete_essential_setup(data: EssentialSetupRequest):
     5. 更新 Quick Setup 状态
     """
     import uuid
+
     from app.core.database import get_db_context
-    from app.services.system_config import SystemConfigService, SupervisorGlobalConfigService
-    from app.schemas.system_config import PROVIDER_PRESETS, SupervisorGlobalConfigUpdate, FullConfigUpdate
-    from app.services.agent.core.config import DEFAULT_PROMPTS, DEFAULT_TOOL_CATEGORIES, DEFAULT_TOOL_POLICIES
+    from app.schemas.system_config import (
+        FullConfigUpdate,
+        SupervisorGlobalConfigUpdate,
+    )
+    from app.services.agent.core.config import (
+        DEFAULT_PROMPTS,
+        DEFAULT_TOOL_CATEGORIES,
+        DEFAULT_TOOL_POLICIES,
+    )
+    from app.services.system_config import SupervisorGlobalConfigService, SystemConfigService
     
     try:
         state_manager = get_state_manager()

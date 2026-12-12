@@ -23,11 +23,9 @@ from app.schemas.complaint import (
     ComplaintReviewStatus,
     ComplaintStatus,
     ComplaintTaskStatus,
-    IssueContinuity,
     ReviewDecision,
     TicketResolutionDecision,
 )
-
 
 # ========== 共用构造函数 ==========
 
@@ -316,8 +314,14 @@ class TestScenario3ReviewPassedThenReply:
             reasons=[],
         )
 
-        should_escalate = service.should_escalate_after_reject(ticket)
-        assert not should_escalate
+        service.review_repo.update = AsyncMock()
+        service.ticket_service.sync_review_snapshot = AsyncMock()
+        service.task_service.complete_task = AsyncMock()
+        await service.apply_review_result(
+            review=make_review(), task=make_task(), ticket=ticket, decision=review_decision
+        )
+        service.task_service.complete_task.assert_awaited_once()
+        assert not service.should_escalate_after_reject(ticket)
 
 
 # ========== 验收场景 4：review 驳回后进入返工 ==========

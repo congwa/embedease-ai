@@ -6,7 +6,6 @@
 
 import asyncio
 import json
-from functools import lru_cache
 from typing import Any
 
 from sqlalchemy import select
@@ -15,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.models.app_metadata import AppMetadata
 from app.schemas.system_config import (
+    PROVIDER_PRESETS,
     AvailableAgentForSupervisor,
     ConfigTestRequest,
     ConfigTestResponse,
@@ -23,13 +23,11 @@ from app.schemas.system_config import (
     LLMConfigBase,
     ProviderPreset,
     ProviderPresetsResponse,
-    PROVIDER_PRESETS,
     QuickConfigUpdate,
     RerankConfigBase,
     SupervisorGlobalConfig,
     SupervisorGlobalConfigResponse,
     SupervisorGlobalConfigUpdate,
-    SupervisorRoutingPolicy,
     SupervisorSubAgent,
     SystemConfigRead,
     SystemConfigReadMasked,

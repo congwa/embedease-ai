@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.schemas.system_config import (
+    PROVIDER_PRESETS,
     EmbeddingConfigBase,
     FullConfigUpdate,
     LLMConfigBase,
-    PROVIDER_PRESETS,
     QuickConfigUpdate,
     RerankConfigBase,
     SystemConfigRead,
@@ -371,6 +371,7 @@ class TestIsConfigured:
             mock_settings.LLM_API_KEY = ""
             # 需要重新导入服务以使用 mock 的 settings
             from importlib import reload
+
             import app.services.system_config as svc_module
             reload(svc_module)
             

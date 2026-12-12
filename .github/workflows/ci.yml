@@ -34,7 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -46,10 +45,8 @@ jobs:
           uv lock --check
           uv sync --locked
           uv pip check --python .venv/bin/python
-      - name: Ruff on changed Python files
-        run: |
-          git diff --relative --name-only --diff-filter=ACMRT -z "$BASE_SHA" HEAD -- '*.py' '*.pyi' |
-            xargs -0 -r uv run --locked ruff check --output-format=github --
+      - name: Check all backend Python files with Ruff
+        run: uv run --locked ruff check --output-format=github .
       - name: Run offline tests with SQLite and a local PostgreSQL test instance
         run: |
           # 使用托管运行器自带的数据库。仅允许当前用户经私有 Unix socket 连接。

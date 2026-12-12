@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.logging import get_logger
 from app.models.agent import Agent, AgentType
+from app.prompts.registry import get_default_prompt_content
 from app.schemas.agent import (
     AgentConfig,
     KnowledgeConfigResponse,
@@ -24,9 +25,6 @@ logger = get_logger("agent.config")
 
 
 # ========== 默认 System Prompts ==========
-# 从 prompts 模块导入默认值，保持向后兼容
-from app.prompts.registry import get_default_prompt_content
-
 # 构建兼容的 DEFAULT_PROMPTS 字典
 DEFAULT_PROMPTS: dict[str, str] = {
     "product": get_default_prompt_content("agent.product") or "",

@@ -7,21 +7,21 @@
 from typing import TYPE_CHECKING, Any
 
 from langchain.agents import create_agent
+from langchain.agents.structured_output import ProviderStrategy
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph_agent_kit import ChatContext
 
-from langchain.agents.structured_output import ProviderStrategy
-
-from app.core.config import settings
 from app.core.llm import get_chat_model
 from app.core.logging import get_logger
 from app.schemas.agent import AgentConfig
 from app.services.agent.middleware.registry import build_middlewares_for_agent
 from app.services.agent.tools.registry import get_tools_for_agent
-from langgraph_agent_kit import ChatContext
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.schemas.system_config import SupervisorGlobalConfig
 
 logger = get_logger("agent.factory")
 
@@ -208,8 +208,6 @@ async def build_supervisor_agent_from_config(
     Returns:
         编译后的 Supervisor Agent
     """
-    from app.schemas.system_config import SupervisorGlobalConfig
-
     try:
         from langgraph_supervisor import create_supervisor
     except ImportError:

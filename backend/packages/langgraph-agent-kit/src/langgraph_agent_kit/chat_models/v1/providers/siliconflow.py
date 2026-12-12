@@ -7,7 +7,6 @@
 reasoning_content，注入到 AIMessageChunk 的 content 中作为 reasoning block。
 """
 
-from typing import Any
 
 from langchain_core.outputs import ChatGenerationChunk
 
@@ -19,7 +18,7 @@ __all__ = ["SiliconFlowV1ChatModel"]
 class SiliconFlowV1ChatModel(V1ChatModel):
     """硅基流动 v1 专用模型
     
-    继承 V1ChatModel，覆盖 chunk 转换方法，从原始 chunk 的 
+    继承 V1ChatModel，覆盖 chunk 转换方法，从原始 chunk 的
     delta.reasoning_content 提取思考内容，注入到 content_blocks 中。
     
     **关键特性**：

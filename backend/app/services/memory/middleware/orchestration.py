@@ -153,7 +153,6 @@ class MemoryOrchestrationMiddleware(AgentMiddleware):
             格式化的记忆上下文字符串
         """
         import time as _time
-        start = _time.perf_counter()
         logger.debug(f"_get_memory_context: 开始 user_id={user_id}")
         
         if not settings.MEMORY_ENABLED:
