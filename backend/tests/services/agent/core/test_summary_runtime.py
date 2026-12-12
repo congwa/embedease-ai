@@ -228,7 +228,12 @@ async def test_live_fact_summary():
             ]
         )
     history.append(HumanMessage(content="调用 lookup 记录目前条件和待查事项，按我最新的说法填写。"))
-    prompt = "你是负责导购的助手。按用户明确陈述的最新情况，先调用一次 lookup，完成后只回复“已记录”，不得编造查询结果。"
+    prompt = (
+        "你是负责导购的助手。按用户明确陈述的最新情况，先调用一次 lookup。"
+        "更正只替换用户明确修改的字段。回看之前尚未完成的具体请求填写待查事项，"
+        "不要用占位词代替用户的要求。完成后只回复“已记录”，不得编造查询结果。"
+    )
+    outcomes = {}
     for group in ("full", "facts"):
         standard = SummarizationMiddleware(
             model=model, trigger=("messages", 50), keep=("messages", 20)
@@ -258,5 +263,8 @@ async def test_live_fact_summary():
             [x["output_tokens"] for x in usage],
         )
         assert len(calls) == 1
-        amount, order_id, topic, color = calls.pop()
-        assert amount == 800 and order_id == "NEW909" and "物流" in topic and color == "不限"
+        outcomes[group] = calls.pop()
+
+    # 对照组的错误也必须失败，但不要因此漏掉启用事实摘要的一组。
+    for group, (amount, order_id, topic, color) in outcomes.items():
+        assert amount == 800 and order_id == "NEW909" and "物流" in topic and color == "不限", group
