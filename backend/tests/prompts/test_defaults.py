@@ -1,6 +1,5 @@
 """默认提示词测试"""
 
-import pytest
 
 from app.prompts.defaults import (
     AGENT_PROMPTS,

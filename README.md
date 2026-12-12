@@ -744,7 +744,7 @@ pnpm lint              # 前端
 
 | 任务 | 环境 | 每次运行的检查 |
 | --- | --- | --- |
-| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
+| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、全库 Ruff、完整 pytest 目录、商品稳定性和聊天并发脚本 |
 | `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
 
 静态检查使用仓库锁定的 Ruff 和 ESLint 版本。PR 运行在 GitHub 生成的模拟合并结果上，因此也能发现与目标分支一起构建时出现的问题。
@@ -757,6 +757,7 @@ CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-image
 cd backend
 uv sync --locked --python 3.13
 uv pip check --python .venv/bin/python
+uv run --locked ruff check .
 uv run --locked pytest tests/ -q -rs -o addopts="" -o log_cli=false
 uv run --locked python scripts/verify_product_stability.py
 uv run --locked python scripts/verify_chat_concurrency.py

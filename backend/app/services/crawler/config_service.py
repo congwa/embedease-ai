@@ -79,8 +79,8 @@ class CrawlerConfigService:
         return metadata.value.lower() == "true"
 
     async def set_enabled(
-        self, 
-        session: AsyncSession, 
+        self,
+        session: AsyncSession,
         enabled: bool,
         skip_commit: bool = False,
     ) -> None:

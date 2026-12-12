@@ -1,23 +1,22 @@
 """Supervisor 全局配置服务测试"""
 
 import json
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-pytestmark = pytest.mark.anyio
+import pytest
 
 from app.schemas.system_config import (
     SupervisorGlobalConfig,
-    SupervisorGlobalConfigResponse,
     SupervisorGlobalConfigUpdate,
     SupervisorSubAgent,
-    SupervisorRoutingPolicy,
 )
 from app.services.system_config import (
+    CONFIG_KEYS,
     SupervisorGlobalConfigService,
     get_effective_supervisor_config,
-    CONFIG_KEYS,
 )
+
+pytestmark = pytest.mark.anyio
 
 
 class TestSupervisorGlobalConfig:
@@ -199,6 +198,7 @@ class TestSupervisorGlobalConfigService:
         with patch("app.services.system_config.clear_config_cache"):
             result = await service.update_config(update)
 
+        assert result.enabled is True and result.source == "database"
         service._set_value.assert_called_once()
         call_args = service._set_value.call_args[0]
         assert call_args[0] == CONFIG_KEYS["supervisor"]

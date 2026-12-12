@@ -10,7 +10,6 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.crawler_database import get_crawler_db_dep
 from app.core.database import get_db
 from app.core.errors import raise_service_unavailable

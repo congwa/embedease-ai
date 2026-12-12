@@ -14,7 +14,7 @@ from app.core.crawler_database import get_crawler_db_dep
 from app.core.database import get_db
 from app.core.errors import raise_service_unavailable
 from app.core.logging import get_logger
-from app.services.crawler import crawler_config_service
+from app.models.agent import Agent
 from app.models.conversation import Conversation, HandoffState
 from app.models.crawler import CrawlPage, CrawlSite, CrawlTask, CrawlTaskStatus
 from app.models.message import Message
@@ -30,7 +30,7 @@ from app.schemas.admin import (
     ProductListItem,
     UserListItem,
 )
-from app.models.agent import Agent
+from app.services.crawler import crawler_config_service
 
 logger = get_logger("router.admin")
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])

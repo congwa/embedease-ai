@@ -7,8 +7,8 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 from langgraph_agent_kit import StreamingResponseHandler
+
 from app.services.agent.streams.business_handler import (
     BusinessResponseHandler,
     normalize_products_payload,

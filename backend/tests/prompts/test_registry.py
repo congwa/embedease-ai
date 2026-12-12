@@ -1,7 +1,8 @@
 """PromptRegistry 测试"""
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from app.prompts.registry import PromptRegistry, get_default_prompt_content
 from app.prompts.schemas import PromptSource, PromptUpdate
@@ -136,8 +137,8 @@ class TestPromptRegistry:
     @pytest.mark.anyio
     async def test_reset_deletes_record(self, registry, mock_session):
         """测试重置删除数据库记录"""
+
         from app.models.prompt import Prompt, PromptCategory
-        from datetime import datetime
 
         # 创建模拟的数据库记录
         mock_prompt = MagicMock(spec=Prompt)

@@ -14,15 +14,15 @@
 v0 使用自定义的 ReasoningChunk 结构和 additional_kwargs 机制，
 通过 `model.extract_reasoning(message)` 提取推理内容。
 
-v1 改用 LangChain 标准 content_blocks，直接从 message.content_blocks 
+v1 改用 LangChain 标准 content_blocks，直接从 message.content_blocks
 按块类型分流处理。
 """
 
 from langgraph_agent_kit import (
-    ReasoningChunk,
     BaseReasoningChatModel,
-    StandardChatModel,
+    ReasoningChunk,
     SiliconFlowReasoningChatModel,
+    StandardChatModel,
 )
 
 __all__ = [
