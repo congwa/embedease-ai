@@ -5,6 +5,8 @@
  * 避免人工只能围绕“当前主问题单”操作，导致历史上下文和已关闭问题不可追溯。
  */
 
+import { ComplaintHandoffSummary } from "./complaint-handoff-summary";
+import { getComplaintIssueLabel } from "@/lib/config/complaint-ticket-flow";
 import { cn } from "@/lib/utils";
 import type { TicketDetail, TicketSummary } from "@/lib/api/support";
 import { ComplaintTicketStatusFlow } from "@/app/support/components/complaint-ticket-status-flow";
@@ -70,22 +72,22 @@ function formatDateTime(value: string | null | undefined): string {
   });
 }
 
-/**
- * 把动态业务对象转成可读文本。
- *
- * 这个方法服务于 slot_data、timeline extra 等动态结构展示，避免客服看到 `[object Object]`。
- */
-function formatDynamicValue(value: unknown): string {
-  if (Array.isArray(value)) {
-    return value.map((item) => formatDynamicValue(item)).join(" / ");
-  }
-  if (value && typeof value === "object") {
-    return JSON.stringify(value, null, 2);
-  }
-  if (value === null || value === undefined || value === "") {
-    return "未提供";
-  }
-  return String(value);
+const slotLabels = new Map([
+  ["order_id", "订单号"],
+  ["compensation_topic", "赔付诉求"],
+  ["evidence", "已提供凭证"],
+  ["evidence_provided", "已提供凭证"],
+  ["contact_expectation", "联系偏好"],
+]);
+
+/** 将历史记录中的业务字段按类型显示，内部对象不作为客服可读信息外显。 */
+function formatSlot(key: string, value: unknown): string {
+  if (key === "compensation_topic" && value === "delivery_delay") return "延迟发货";
+  if (key === "compensation_topic" && value === "other") return "其他赔付";
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) return value.map((item) => formatSlot(key, item)).filter(Boolean).join(" / ");
+  return "";
 }
 
 /**
@@ -108,7 +110,9 @@ export function ComplaintTicketHistoryPanel({
     return null;
   }
 
-  const slotEntries = Object.entries(selectedTicketDetail?.slot_data ?? {});
+  const slotEntries = Object.entries(selectedTicketDetail?.slot_data ?? {})
+    .map(([key, value]) => [key, formatSlot(key, value)])
+    .filter(([, text]) => text);
   const latestReview = selectedTicketDetail?.latest_review;
   const canReopenSelectedTicket =
     selectedTicketDetail?.status === "resolved" || selectedTicketDetail?.status === "closed";
@@ -147,7 +151,7 @@ export function ComplaintTicketHistoryPanel({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="text-sm font-medium text-zinc-100">
-                        {ticket.primary_issue_tag || "未识别主问题"}
+                        {getComplaintIssueLabel(ticket.primary_issue_tag)}
                       </div>
                       <div className="mt-1 text-xs text-zinc-400">
                         {ticket.id.slice(0, 8)} · {formatDateTime(ticket.updated_at)}
@@ -258,6 +262,10 @@ export function ComplaintTicketHistoryPanel({
             </div>
           ) : (
             <div className="space-y-4">
+              <ComplaintHandoffSummary
+                summary={selectedTicketDetail.handoff_summary}
+                reason={selectedTicketDetail.handoff_reason}
+              />
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 <div>
                   <div className="text-[11px] uppercase tracking-wide text-zinc-500">主活动单</div>
@@ -335,18 +343,18 @@ export function ComplaintTicketHistoryPanel({
 
               <div className="grid gap-4 xl:grid-cols-2">
                 <div className="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-3">
-                  <div className="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">已收集槽位</div>
+                  <div className="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">已收集信息</div>
                   {slotEntries.length === 0 ? (
-                    <div className="text-sm text-zinc-500">当前 ticket 尚未沉淀业务槽位</div>
+                    <div className="text-sm text-zinc-500">暂无已收集的信息</div>
                   ) : (
                     <div className="space-y-2">
                       {slotEntries.map(([key, value]) => (
                         <div key={key} className="rounded-xl bg-zinc-900 px-3 py-2">
                           <div className="text-[11px] uppercase tracking-wide text-zinc-500">
-                            {key.replaceAll("_", " ")}
+                            {slotLabels.get(key) ?? key.replaceAll("_", " ")}
                           </div>
                           <pre className="mt-1 whitespace-pre-wrap break-words text-xs text-zinc-200">
-                            {formatDynamicValue(value)}
+                            {value}
                           </pre>
                         </div>
                       ))}
@@ -399,7 +407,7 @@ export function ComplaintTicketHistoryPanel({
                           className="rounded-xl border border-fuchsia-500/20 bg-fuchsia-500/5 px-3 py-2"
                         >
                           <div className="text-sm font-medium text-fuchsia-200">
-                            {issue.issue_tag || "secondary_issue"}
+                            {getComplaintIssueLabel(issue.issue_tag)}
                           </div>
                           <div className="mt-1 text-xs text-zinc-300">
                             {issue.reason || "消息中识别到了附带诉求"}
@@ -418,7 +426,7 @@ export function ComplaintTicketHistoryPanel({
                             key={issueTag}
                             className="rounded-xl border border-fuchsia-500/20 bg-fuchsia-500/5 px-3 py-2 text-sm text-fuchsia-200"
                           >
-                            {issueTag}
+                            {getComplaintIssueLabel(issueTag)}
                           </div>
                         ))}
                     </div>

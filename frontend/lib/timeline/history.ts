@@ -2,7 +2,8 @@
  * 历史消息转 Timeline 函数
  */
 
-import type { Product } from "@/types/product";
+import type { HistoryMessage } from "@/lib/chat-adapter/types";
+import { parseCitations } from "@/lib/chat-citations";
 import type {
   TimelineState,
   LLMCallClusterItem,
@@ -13,25 +14,25 @@ import type {
 import { createInitialState, insertItem } from "./helpers";
 import { addUserMessage, addGreetingMessage } from "./actions";
 
-export function historyToTimeline(
-  messages: Array<{
-    id: string;
-    role: "user" | "assistant" | "system";
-    content: string;
-    products?: Product[];
-    message_type?: string;
-    extra_metadata?: {
-      greeting_config?: {
-        title?: string;
-        subtitle?: string;
-        body?: string;
-      };
-      cta?: { text: string; payload: string };
-      delay_ms?: number;
-      channel?: string;
-    };
-  }>
-): TimelineState {
+/** 两种适配器都按助手消息 ID 关联后端重新签发的引用，忽略用户消息附带的元数据。 */
+export function withHistoryCitations(state: TimelineState, messages: HistoryMessage[]): TimelineState {
+  const sources = new Map(
+    messages.filter((message) => message.role === "assistant" && message.extra_metadata?.citations)
+      .map((message) => [message.id, parseCitations(message.extra_metadata?.citations)])
+  );
+  if (!sources.size) return state;
+  return {
+    ...state,
+    timeline: state.timeline.map((item) =>
+      item.type === "llm.call.cluster" && sources.has(item.turnId)
+        ? { ...item, citations: sources.get(item.turnId) }
+        : item
+    ),
+  };
+}
+
+/** 兼容旧版历史消息，同时保留商品和欢迎语。 */
+export function historyToTimeline(messages: HistoryMessage[]): TimelineState {
   let state = createInitialState();
 
   for (const msg of messages) {
@@ -87,5 +88,5 @@ export function historyToTimeline(
     }
   }
 
-  return state;
+  return withHistoryCitations(state, messages);
 }

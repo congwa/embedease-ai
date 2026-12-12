@@ -17,6 +17,15 @@ from app.schemas.complaint import ComplaintTriageResult, PlannerDecision
 
 logger = get_logger("complaint.planner")
 
+# 问题单审查依赖固定任务类型，不能用模型自由生成的岗位名跳过审查分支。
+_TASK_BY_ROLE = {
+    "handoff_orchestrator_agent": "handoff",
+    "emotion_deescalation_agent": "emotion",
+    "case_intake_agent": "case_collect",
+    "faq_policy_agent": "faq",
+    "resolution_execution_agent": "resolution",
+}
+
 # 可分派的岗位说明，用于在 LLM 提示词中描述各选项含义
 _AGENT_OPTIONS = """
 可选岗位（assigned_agent_tag）：
@@ -54,6 +63,10 @@ class PlannerService:
 
         优先走 LLM 结构化输出；LLM 不可用或输出无效时降级为规则引擎。
         """
+        if triage_result.requested_human or triage_result.risk_level == "high" or ticket.handoff_required:
+            return self._plan_with_rules(
+                ticket=ticket, triage_result=triage_result, last_user_message=last_user_message,
+            )
         try:
             return await self._plan_with_llm(
                 ticket=ticket,
@@ -120,7 +133,7 @@ class PlannerService:
 4. 若用户消息涉及政策/规则/退款原因询问，选 faq_policy_agent
 5. 其他情况选 resolution_execution_agent
 
-请根据以上信息输出规划决策，task_type 与 assigned_agent_tag 保持一致。"""
+请按以下岗位和任务类型对应表输出规划决策：{_TASK_BY_ROLE}。"""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -132,6 +145,10 @@ class PlannerService:
         if not isinstance(result, PlannerDecision):
             raise ValueError(f"LLM 输出无效，类型为 {type(result)}")
 
+        if result.assigned_agent_tag not in _TASK_BY_ROLE:
+            raise ValueError("模型规划的客服岗位未注册")
+        result.task_type = _TASK_BY_ROLE[result.assigned_agent_tag]
+        result.should_handoff = result.should_handoff or result.task_type == "handoff"
         logger.info(
             "LLM planner 完成规划",
             assigned_agent=result.assigned_agent_tag,

@@ -163,12 +163,15 @@ class ReviewService:
         if not executor_result.content.strip():
             reject_reasons.append("候选回复为空，不能直接对外发送")
 
-        if planner_decision.task_type == "resolution":
+        # 受保护答复已由证据审查收口为追问或政策说明，不能按处理承诺验收。
+        explaining_policy = bool(executor_result.collected_slots.get("compensation_topic"))
+        if planner_decision.task_type == "resolution" and not explaining_policy:
             has_order_id = bool((ticket.slot_data or {}).get("order_id") or executor_result.collected_slots.get("order_id"))
             if not has_order_id:
                 reject_reasons.append("缺少订单号，不能直接进入处理承诺")
 
-        if planner_decision.task_type == "case_collect" and not triage_result.missing_slots:
+        if (planner_decision.task_type == "case_collect" and not triage_result.missing_slots
+                and not explaining_policy):
             reject_reasons.append("信息收集任务没有明确指出缺失信息")
 
         if reject_reasons:

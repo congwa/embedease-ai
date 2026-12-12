@@ -131,7 +131,10 @@ async def _chat(request_data: ChatRequest, request: Request):
 
         # 检查会话的 handoff 状态
         handoff_state = await handoff_service.get_handoff_state(request_data.conversation_id)
-        is_human_mode = handoff_state == HandoffState.HUMAN.value
+        # 客诉待接手时，补充信息直接留给人工，避免对 handoff_pending 再次运行 AI。
+        is_human_mode = handoff_state == HandoffState.HUMAN.value or (
+            is_complaint_agent and handoff_state == HandoffState.PENDING.value
+        )
 
         # 准备图片元数据
         extra_metadata = None

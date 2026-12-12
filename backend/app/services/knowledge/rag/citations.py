@@ -49,29 +49,42 @@ async def finalize_citations(context, content: str) -> list[dict]:
             doc = await db.get(Document, item["document_id"])
             if not doc or doc.deleted:
                 continue
-            cid = str(
-                uuid.uuid5(uuid.NAMESPACE_URL, f"{context.assistant_message_id}:{item['chunk_id']}")
-            )
-            snapshot = {
-                key: value
-                for key, value in item.items()
-                if key not in {"content", "score", "id", "source_url"}
-            }
-            snapshot.update(citation_id=cid, excerpt=item["content"][:240])
-            row = await db.get(MessageCitation, cid)
-            if row is None:
-                row = MessageCitation(
-                    id=cid,
+            result.append(
+                await store_citation(
+                    db,
+                    doc,
+                    item,
                     conversation_id=context.conversation_id,
                     message_id=context.assistant_message_id,
-                    document_id=item["document_id"],
-                    revision_id=item["revision_id"],
-                    chunk_id=item["chunk_id"],
-                    snapshot=snapshot,
                 )
-                db.add(row)
-            result.append({**citation_view(row, doc), "source_url": source_url(row)})
+            )
     return result
+
+
+async def store_citation(
+    db, doc: Document, item: dict, *, conversation_id: str, message_id: str
+) -> dict:
+    """在调用方事务内登记已核验的分块，普通聊天与客诉共用签发和历史快照。"""
+    cid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{message_id}:{item['chunk_id']}"))
+    snapshot = {
+        key: value
+        for key, value in item.items()
+        if key not in {"content", "score", "id", "source_url"}
+    }
+    snapshot.update(citation_id=cid, excerpt=item["content"][:240])
+    row = await db.get(MessageCitation, cid)
+    if row is None:
+        row = MessageCitation(
+            id=cid,
+            conversation_id=conversation_id,
+            message_id=message_id,
+            document_id=item["document_id"],
+            revision_id=item["revision_id"],
+            chunk_id=item["chunk_id"],
+            snapshot=snapshot,
+        )
+        db.add(row)
+    return {**citation_view(row, doc), "source_url": source_url(row)}
 
 
 def stable_citations(items: list[dict]) -> list[dict]:

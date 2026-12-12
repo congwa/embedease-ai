@@ -2,7 +2,7 @@
  * Chat Adapter 统一接口定义
  */
 
-import type { ChatEvent, ChatRequest, ImageAttachment } from "@/types/chat";
+import type { ChatCitation, ChatEvent, ChatRequest, ImageAttachment } from "@/types/chat";
 import type { TimelineState } from "@/lib/timeline/types";
 import type { Product } from "@/types/product";
 
@@ -15,6 +15,7 @@ export interface HistoryMessage {
   products?: Product[];
   message_type?: string;
   extra_metadata?: {
+    citations?: ChatCitation[];
     greeting_config?: {
       title?: string;
       subtitle?: string;

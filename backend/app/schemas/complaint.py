@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -185,6 +185,19 @@ class PlannerDecision(BaseModel):
     reasoning: str = Field(..., description="planner 做出当前分派的业务原因")
 
 
+class ComplaintEvidence(BaseModel):
+    """本轮工具登记的原文快照。只有公开政策可签发访客引用。"""
+
+    reference: str
+    kind: Literal["policy", "faq", "sop"]
+    title: str
+    excerpt: str
+    source_id: str
+    document_id: str | None = None
+    revision_id: str | None = None
+    chunk_id: str | None = None
+
+
 class ExecutorResult(BaseModel):
     """executor 产出的候选处理结果。
 
@@ -197,6 +210,9 @@ class ExecutorResult(BaseModel):
     collected_slots: dict[str, Any] = Field(default_factory=dict, description="本轮补齐的业务槽位")
     handoff_recommended: bool = Field(default=False, description="executor 是否建议直接转人工")
     handoff_reason: str | None = Field(default=None, description="建议转人工的原因")
+    evidence: list[ComplaintEvidence] = Field(default_factory=list)
+    pending_checks: list[str] = Field(default_factory=list)
+    refused: bool = False
     next_hint: str | None = Field(default=None, description="供后续节点使用的推进提示")
 
 

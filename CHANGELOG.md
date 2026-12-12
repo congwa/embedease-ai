@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - 知识库文档上传、版本化入库、重建与删除流程，以及带出处的检索和原文引用能力。
+- [客诉政策核验](docs/complaint-evidence.md)支持延迟发货赔付条款引用、补单号和带依据转人工。主站与嵌入组件可查看原文，客服工作台显示已查资料和待核实事项。
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
 

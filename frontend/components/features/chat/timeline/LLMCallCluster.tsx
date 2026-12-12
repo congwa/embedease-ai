@@ -13,6 +13,8 @@ import { TimelineProductsItem } from "./TimelineProductsItem";
 import { TimelineTodosItem } from "./TimelineTodosItem";
 import { TimelineContextSummarizedItem } from "./TimelineContextSummarizedItem";
 import { useChatThemeOptional } from "../themes";
+import { getApiBaseUrl } from "@/lib/api/client";
+import { ChatCitations } from "../ChatCitations";
 
 interface LLMCallClusterProps {
   item: LLMCallClusterItem;
@@ -149,6 +151,7 @@ export function LLMCallCluster({ item, isStreaming = false }: LLMCallClusterProp
 
       {/* 2. AI 回复内容 - 直接展示 */}
       {contentItems.map((child) => renderNonProductSubItem(child, isStreaming))}
+      <ChatCitations items={item.citations} apiBaseUrl={getApiBaseUrl()} />
 
       {/* 3. 商品推荐 - 直接展示，突出显示 */}
       {productItems.length > 0 && (
