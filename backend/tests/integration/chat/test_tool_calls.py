@@ -39,6 +39,7 @@ slow = pytest.mark.slow
 
 @pytest.mark.anyio
 @requires_api
+@pytest.mark.usefixtures("chat_catalog")
 @integration
 @slow
 class TestToolCallsIntegration:
@@ -78,6 +79,8 @@ class TestToolCallsIntegration:
                 content=message,
             )
 
+            # 用户消息先持久化，工具在短事务中读取货架时不占用写锁。
+            await db_session.commit()
             orchestrator = ChatStreamOrchestrator(
                 conversation_service=conversation_service,
                 agent_service=agent_service,
@@ -100,6 +103,9 @@ class TestToolCallsIntegration:
             except asyncio.TimeoutError:
                 pytest.fail("测试超时（120秒）")
 
+            assert not any(e["type"] == "error" for e in events), "真实聊天返回错误"
+            finals = [e["payload"] for e in events if e["type"] == "assistant.final"]
+            assert len(finals) == 1 and (finals[0].get("content") or "").strip(), "应有一份非空答复"
             return events
 
     def _extract_tool_events(
@@ -108,6 +114,10 @@ class TestToolCallsIntegration:
         """从事件列表中提取工具事件"""
         tool_starts = [e for e in events if e.get("type") == "tool.start"]
         tool_ends = [e for e in events if e.get("type") == "tool.end"]
+        assert tool_starts and tool_ends, "购物请求未实际执行工具"
+        assert {e["payload"]["tool_call_id"] for e in tool_starts} == {
+            e["payload"]["tool_call_id"] for e in tool_ends
+        }, "工具调用缺少配对事件"
         return tool_starts, tool_ends
 
     async def test_search_products_tool(self):
@@ -127,24 +137,27 @@ class TestToolCallsIntegration:
             e["payload"].get("name") == "search_products" for e in tool_starts
         )
 
-        if search_tool_called:
-            # 找到对应的 tool.end
-            search_ends = [
-                e for e in tool_ends
-                if e["payload"].get("name") == "search_products"
-            ]
-            assert len(search_ends) >= 1, "search_products 缺少 tool.end"
-
-            for end_event in search_ends:
-                payload = end_event["payload"]
-                status = payload.get("status")
-                assert status in ["success", "error", "empty"], f"无效状态: {status}"
-
-                if status == "success":
-                    # 成功时应有 count（count 可能为 0，表示无匹配结果）
-                    assert "count" in payload, "成功时缺少 count"
-                    assert payload["count"] >= 0, f"count 应为非负数: {payload['count']}"
-
+        assert search_tool_called, "未触发商品搜索"
+        assert any(
+            e["payload"].get("name") == "search_products"
+            and e["payload"].get("status") == "success"
+            and e["payload"].get("count", 0) > 0
+            for e in tool_ends
+        ), "合成货架应查到降噪耳机"
+        # 找到对应的 tool.end
+        search_ends = [
+            e for e in tool_ends
+            if e["payload"].get("name") == "search_products"
+        ]
+        assert len(search_ends) >= 1, "search_products 缺少 tool.end"
+        for end_event in search_ends:
+            payload = end_event["payload"]
+            status = payload.get("status")
+            assert status in ["success", "error", "empty"], f"无效状态: {status}"
+            if status == "success":
+                # 成功时应有 count（count 可能为 0，表示无匹配结果）
+                assert "count" in payload, "成功时缺少 count"
+                assert payload["count"] >= 0, f"count 应为非负数: {payload['count']}"
     async def test_filter_price_tool(self):
         """测试价格筛选工具 (filter_by_price)
 
@@ -162,18 +175,17 @@ class TestToolCallsIntegration:
             e["payload"].get("name") in price_tool_names for e in tool_starts
         )
 
-        if tool_called:
-            # 验证有对应的 tool.end
-            for start in tool_starts:
-                tool_name = start["payload"].get("name")
-                if tool_name in price_tool_names:
-                    # 查找对应的 end
-                    matching_ends = [
-                        e for e in tool_ends
-                        if e["payload"].get("tool_call_id") == start["payload"].get("tool_call_id")
-                    ]
-                    assert len(matching_ends) >= 1, f"{tool_name} 缺少对应的 tool.end"
-
+        assert tool_called, "未触发价格筛选或搜索"
+        # 验证有对应的 tool.end
+        for start in tool_starts:
+            tool_name = start["payload"].get("name")
+            if tool_name in price_tool_names:
+                # 查找对应的 end
+                matching_ends = [
+                    e for e in tool_ends
+                    if e["payload"].get("tool_call_id") == start["payload"].get("tool_call_id")
+                ]
+                assert len(matching_ends) >= 1, f"{tool_name} 缺少对应的 tool.end"
     async def test_get_product_details_tool(self):
         """测试商品详情工具 (get_product_details)
 
@@ -181,7 +193,7 @@ class TestToolCallsIntegration:
         1. 详情请求可能触发商品详情工具
         2. 工具返回详细信息或错误
         """
-        events = await self._collect_events("告诉我这款耳机的详细参数")
+        events = await self._collect_events("请查询商品 P001 这款耳机的详细参数")
 
         tool_starts, tool_ends = self._extract_tool_events(events)
 
@@ -190,15 +202,14 @@ class TestToolCallsIntegration:
             e["payload"].get("name") == "get_product_details" for e in tool_starts
         )
 
-        if detail_tool_called:
-            detail_ends = [
-                e for e in tool_ends
-                if e["payload"].get("name") == "get_product_details"
-            ]
-            for end_event in detail_ends:
-                payload = end_event["payload"]
-                assert "status" in payload, "tool.end 缺少 status"
-
+        assert detail_tool_called, "未触发详情查询"
+        detail_ends = [
+            e for e in tool_ends
+            if e["payload"].get("name") == "get_product_details"
+        ]
+        for end_event in detail_ends:
+            payload = end_event["payload"]
+            assert "status" in payload, "tool.end 缺少 status"
     async def test_compare_products_tool(self):
         """测试商品对比工具 (compare_products)
 
@@ -206,7 +217,7 @@ class TestToolCallsIntegration:
         1. 对比请求可能触发对比工具
         2. 工具返回对比结果
         """
-        events = await self._collect_events("对比一下索尼和Bose的降噪耳机")
+        events = await self._collect_events("请调用 compare_products 对比一下索尼（P001）和 Bose（P002）的降噪耳机，只用一句话概括价格差异。")
 
         tool_starts, tool_ends = self._extract_tool_events(events)
 
@@ -214,12 +225,13 @@ class TestToolCallsIntegration:
             e["payload"].get("name") == "compare_products" for e in tool_starts
         )
 
-        if compare_tool_called:
-            compare_ends = [
-                e for e in tool_ends
-                if e["payload"].get("name") == "compare_products"
-            ]
-            assert len(compare_ends) >= 1, "compare_products 缺少 tool.end"
+        assert compare_tool_called, "未触发商品对比"
+        compare_ends = [e for e in tool_ends if e["payload"].get("name") == "compare_products"]
+        assert len(compare_ends) >= 1, "compare_products 缺少 tool.end"
+        assert any(
+            e["payload"]["status"] == "success" and e["payload"]["count"] == 2
+            for e in compare_ends
+        ), "应成功对比货架上的两件商品"
 
     async def test_tool_error_handling(self):
         """测试工具错误处理

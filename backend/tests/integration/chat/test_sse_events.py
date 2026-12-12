@@ -40,6 +40,7 @@ slow = pytest.mark.slow
 
 @pytest.mark.anyio
 @requires_api
+@pytest.mark.usefixtures("chat_catalog")
 @integration
 @slow
 class TestSSEEventsIntegration:
@@ -79,6 +80,8 @@ class TestSSEEventsIntegration:
                 content=message,
             )
 
+            # 用户消息先持久化，工具在短事务中读取货架时不占用写锁。
+            await db_session.commit()
             orchestrator = ChatStreamOrchestrator(
                 conversation_service=conversation_service,
                 agent_service=agent_service,
@@ -101,6 +104,9 @@ class TestSSEEventsIntegration:
             except asyncio.TimeoutError:
                 pytest.fail("测试超时（120秒）")
 
+            assert not any(e["type"] == "error" for e in events), "真实聊天返回错误"
+            finals = [e["payload"] for e in events if e["type"] == "assistant.final"]
+            assert len(finals) == 1 and (finals[0].get("content") or "").strip(), "应有一份非空答复"
             return events
 
     async def test_meta_start_event_structure(self):
@@ -193,32 +199,27 @@ class TestSSEEventsIntegration:
         tool_start_events = [e for e in events if e.get("type") == "tool.start"]
         tool_end_events = [e for e in events if e.get("type") == "tool.end"]
 
-        if tool_start_events:
-            # 验证 tool.start 结构
-            for event in tool_start_events:
-                payload = event.get("payload", {})
-                assert "tool_call_id" in payload, "tool.start 缺少 tool_call_id"
-                assert "name" in payload, "tool.start 缺少 name"
-                assert isinstance(payload["name"], str), "name 应为字符串"
-
-            # 验证 tool.end 结构
-            for event in tool_end_events:
-                payload = event.get("payload", {})
-                assert "tool_call_id" in payload, "tool.end 缺少 tool_call_id"
-                assert "name" in payload, "tool.end 缺少 name"
-                assert "status" in payload, "tool.end 缺少 status"
-
-                # 验证 status 值
-                valid_statuses = ["success", "error", "empty"]
-                assert payload["status"] in valid_statuses, f"无效 status: {payload['status']}"
-
-            # 验证 tool_call_id 匹配
-            start_ids = {e["payload"]["tool_call_id"] for e in tool_start_events}
-            end_ids = {e["payload"]["tool_call_id"] for e in tool_end_events}
-
-            # 每个 start 应该有对应的 end
-            assert start_ids == end_ids, "tool.start 和 tool.end 的 tool_call_id 不匹配"
-
+        assert tool_start_events, "价格推荐应产生工具事件"
+        # 验证 tool.start 结构
+        for event in tool_start_events:
+            payload = event.get("payload", {})
+            assert "tool_call_id" in payload, "tool.start 缺少 tool_call_id"
+            assert "name" in payload, "tool.start 缺少 name"
+            assert isinstance(payload["name"], str), "name 应为字符串"
+        # 验证 tool.end 结构
+        for event in tool_end_events:
+            payload = event.get("payload", {})
+            assert "tool_call_id" in payload, "tool.end 缺少 tool_call_id"
+            assert "name" in payload, "tool.end 缺少 name"
+            assert "status" in payload, "tool.end 缺少 status"
+            # 验证 status 值
+            valid_statuses = ["success", "error", "empty"]
+            assert payload["status"] in valid_statuses, f"无效 status: {payload['status']}"
+        # 验证 tool_call_id 匹配
+        start_ids = {e["payload"]["tool_call_id"] for e in tool_start_events}
+        end_ids = {e["payload"]["tool_call_id"] for e in tool_end_events}
+        # 每个 start 应该有对应的 end
+        assert start_ids == end_ids, "tool.start 和 tool.end 的 tool_call_id 不匹配"
     async def test_products_event_structure(self):
         """测试商品数据事件结构
 
@@ -230,21 +231,19 @@ class TestSSEEventsIntegration:
 
         products_events = [e for e in events if e.get("type") == "assistant.products"]
 
-        if products_events:
-            for event in products_events:
-                payload = event.get("payload", {})
-                assert "items" in payload, "products 事件缺少 items"
-                items = payload["items"]
-                assert isinstance(items, list), "items 应为列表"
-
-                # 验证每个商品的结构
-                for item in items:
-                    assert "id" in item, "商品缺少 id"
-                    assert "name" in item, "商品缺少 name"
-                    # price 可能为 None（某些商品可能无价格）
-                    if "price" in item and item["price"] is not None:
-                        assert isinstance(item["price"], (int, float)), "price 应为数字"
-
+        assert products_events, "商品推荐应返回卡片"
+        for event in products_events:
+            payload = event.get("payload", {})
+            assert "items" in payload, "products 事件缺少 items"
+            items = payload["items"]
+            assert isinstance(items, list), "items 应为列表"
+            # 验证每个商品的结构
+            for item in items:
+                assert "id" in item, "商品缺少 id"
+                assert "name" in item, "商品缺少 name"
+                # price 可能为 None（某些商品可能无价格）
+                if "price" in item and item["price"] is not None:
+                    assert isinstance(item["price"], (int, float)), "price 应为数字"
     async def test_event_encoding(self):
         """测试 SSE 事件编码
 
