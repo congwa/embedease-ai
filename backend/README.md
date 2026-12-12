@@ -145,4 +145,4 @@ LOG_VERBOSE_AGENT=true uv run python -m app.main
 
 商品旧索引迁移、增量更新和回收策略见 [商品检索说明](../docs/product-retrieval.md)。
 
-[中文导购工具搜索](../docs/product-tool-search.md)提供开关说明、中文检索对照和工具调用测试。
+[中文导购工具搜索](../docs/product-tool-search.md)提供本地检索、可选的语义补召回、独立验收数据和实际工具调用测试。

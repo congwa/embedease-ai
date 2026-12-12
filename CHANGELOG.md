@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 新增[Agent 调用成本报表](docs/agent-costs.md)，按 Agent、供应商、模型和费率统计调用量、延迟及估算费用。
 - 客诉支持按需启用[只读订单和物流查询](docs/complaint-orders.md)。验证商户身份后可在同一问题单补单号或重试，查询结果仅展示给当前客户。
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
-- 商品推荐 Agent 可试用[中文导购工具搜索](docs/product-tool-search.md)，只在授权范围内按需加载低频工具，每轮重新校验，默认关闭。
+- 商品推荐 Agent 可试用[中文导购工具搜索](docs/product-tool-search.md)，按中文动作与商品条件搜索低频工具，可另行启用语义补召回。每轮重新校验授权，默认关闭。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
 - GitHub Actions 在 PR 和主分支推送时并行验证前后端，可手动运行同一套检查。
 

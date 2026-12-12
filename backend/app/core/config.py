@@ -160,6 +160,8 @@ class Settings(BaseSettings):
 
     # 使用统一消息流的单 Agent 白名单。默认空，修改后重启进程以重建图。
     AGENT_REPLY_STREAM_IDS: list[str] = Field(default_factory=list)
+    # 单独授权可将本轮工具检索词交给项目配置的商品嵌入端点。
+    PRODUCT_TOOL_EMBEDDING_AGENT_IDS: list[str] = Field(default_factory=list)
 
     # ========== Agent 工具执行配置 ==========
     # 工具串行执行：当模型一次返回多个 tool_calls 时，是否强制按顺序执行（而非并行）

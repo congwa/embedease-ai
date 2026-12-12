@@ -166,6 +166,7 @@ async def test_discovery_executes_real_purchase_then_resets_each_turn(script, ca
         messages = await script.run(graph, [SEARCH], [BUY])
         assert script.tools(0) == RESIDENT | {"tool_search"}
         assert script.tools(1) == script.tools(2) == script.tools(0) | {PURCHASE}
+        assert "先查找购买链接工具" in script.requests[0]["messages"][0]["content"]
         assert messages[0].artifact == [PURCHASE]
         link = json.loads(messages[1].content)["links"][0]
         assert link["url"] == "https://example.invalid/cup"
@@ -184,6 +185,7 @@ async def test_no_simultaneous_or_unauthorized_call(script):
     with patch("app.services.agent.tools.product.purchase.get_db_context") as query:
         graph = await build_agent(config(), saver)
         messages = await script.run(graph, [SEARCH, BUY])
+        assert "先查找购买链接工具" in script.requests[0]["messages"][0]["content"]
         assert messages[0].artifact == [PURCHASE]
         assert messages[1].status == "error"
         reduced = config(tool_whitelist=["search_products", "find_similar_products"])
@@ -217,6 +219,10 @@ async def test_tool_search_is_opt_in_and_product_only(script, options, expected)
     graph = await build_agent(config(**options), InMemorySaver())
     await script.run(graph)
     assert script.tools(0) == expected
+    prompt = script.requests[0]["messages"][0]["content"]
+    assert ("先调用 tool_search" in prompt) == ("tool_search" in expected)
+    if options.get("role_tag") or options.get("type") == "custom":
+        assert "先查找购买链接工具" not in prompt
 
 
 @pytest.mark.anyio
@@ -344,3 +350,28 @@ async def test_live_product_tool_search(catalog):
             assert PURCHASE in names
             assert not enabled or (queries and names.index("tool_search") < names.index(PURCHASE))
             assert "https://example.invalid/cup" in replies[-1].text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_semantic_search_requires_explicit_agent(script, monkeypatch, enabled):
+    """验证真实图的工具目录在本轮查询后才附加语义结果，未授权的图不创建模型。"""
+    from app.core.config import settings
+
+    query = "想要我上次收藏的那个"
+    monkeypatch.setattr(settings, "PRODUCT_TOOL_EMBEDDING_AGENT_IDS", ["store" if enabled else "else"])
+    target = "app.services.agent.retrieval.product.get_default_product_embeddings"
+    with patch(target) as factory:
+        async def encode(items):
+            """仅购买入口的向量与手工查询方向一致。"""
+            return [[1.0, 0.0] if row.startswith(PURCHASE) else [0.0, 1.0] for row in items]
+
+        factory.return_value.aembed_documents = encode
+        factory.return_value.aembed_query = AsyncMock(return_value=[1.0, 0.0])
+        graph = await build_agent(config(), InMemorySaver())
+        await script.run(graph, [("tool_search", {"query": query})])
+        assert PURCHASE not in script.tools(0)
+        assert (PURCHASE in script.tools(1)) == enabled
+        assert factory.call_count == int(enabled)
+        if enabled:
+            factory.return_value.aembed_query.assert_awaited_once_with(query)

@@ -2,6 +2,7 @@
 
 在 backend 下运行 uv run --locked python -m scripts.verify_chinese_tool_search
 默认离线。--embeddings 会将合成语料与公开工具说明发给项目配置的商品嵌入模型。
+--challenge 文件名 可用外部新样本独立复核，禁止与 --embeddings 混用。
 可加 --show-misses 查看首位未命中或负样本非空的原句及候选顺序。
 """
 
@@ -50,6 +51,34 @@ def load_corpus() -> dict:
     if len({q.strip() for q in queries}) != len(queries):
         raise ValueError("问法重复")
     return corpus
+
+
+def load_challenges(corpus: dict, extra: Path | None = None) -> dict:
+    """独立语料仅在本地评估，逐条撤销目标授权。新样本不得重复已有问题。"""
+    source = BACKEND / "fixtures/chinese_tool_challenges.json"
+    samples = json.loads(source.read_text(encoding="utf-8"))
+    if samples.keys() != {"round1", "round2", "blind"}:
+        raise ValueError("追加语料必须保留三轮评估")
+    if extra:
+        samples["challenge"] = json.loads(extra.read_text(encoding="utf-8"))
+    seen = set(corpus["unrelated"])
+    for sample in (corpus, corpus["holdout"]):
+        for group in ("positive", "restricted"):
+            for queries in sample[group].values():
+                seen.update(q.strip() for q in queries)
+    for name, sample in samples.items():
+        if sample["positive"].keys() != DEFERRED_PRODUCT_TOOLS:
+            raise ValueError(f"{name} 缺少工具")
+        groups = [*sample["positive"].values(), sample["unrelated"]]
+        for queries in groups:
+            if not isinstance(queries, list) or not queries:
+                raise ValueError(f"{name} 各组问法不能为空")
+            for query in queries:
+                if not isinstance(query, str) or not query.strip() or query.strip() in seen:
+                    raise ValueError(f"{name} 问法为空或重复，{query!r}")
+                seen.add(query.strip())
+        sample["restricted"] = sample["positive"]
+    return {"challenge": samples["challenge"]} if extra else samples
 
 
 def get_directory(blocked: str | None = None) -> tuple[BaseTool, ...]:
@@ -149,19 +178,21 @@ def evaluate(
         return names
 
     print(f"\n{type(retriever).__name__}（中文原句）")
-    total = top1 = top5 = 0
+    total = top1 = top5 = candidates = 0
     for tool, queries in corpus["positive"].items():
         rows = [search(q, deferred, tool) for q in queries]
         first = sum(row[:1] == [tool] for row in rows)
         found = sum(tool in row for row in rows)
         print(f"{tool:30} Top 1 {first:2}/{len(rows)}  Top 5 {found:2}/{len(rows)}")
         total += len(rows)
+        candidates += sum(len(row) for row in rows)
         top1 += first
         top5 += found
     print(
         f"正例 Top 1 {top1}/{total} ({top1 / total:.2%})  Top 5 {top5}/{total} ({top5 / total:.2%})"
     )
 
+    print(f"每条正例平均返回 {candidates / total:.2f} 个候选")
     unrelated = [search(q, deferred, None) for q in corpus.get("unrelated", [])]
     if unrelated:
         print(f"无关空返回 {unrelated.count([])}/{len(unrelated)}")
@@ -186,7 +217,9 @@ def main() -> int:
     """输出检索基线，遇到越权召回时以非零状态退出。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--show-misses", action="store_true", help="打印原句和失配候选")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--challenge", type=Path, help="只用本地检索器评估新的独立 JSON 语料")
+    mode.add_argument(
         "--embeddings",
         action="store_true",
         help="额外向项目配置的嵌入服务发送合成语料和公开工具说明",
@@ -194,6 +227,12 @@ def main() -> int:
     args = parser.parse_args()
     corpus = load_corpus()
     directories = {blocked: get_directory(blocked) for blocked in [None, *corpus["restricted"]]}
+    challenges = load_challenges(corpus, args.challenge)
+    if args.challenge:
+        violations = evaluate(
+            ChineseProductToolRetriever(), challenges["challenge"], directories, args.show_misses
+        )
+        return int(violations > 0)
     retrievers: list[ToolRetriever] = [BM25ToolRetriever(k=5), ChineseProductToolRetriever(k=5)]
     if args.embeddings:
         retrievers.append(ScopedEmbeddingRetriever(corpus))
@@ -202,6 +241,9 @@ def main() -> int:
         print(f"\n=== {label} ===")
         for retriever in retrievers:
             violations += evaluate(retriever, sample, directories, args.show_misses)
+    for label, sample in challenges.items():
+        print(f"\n=== 本地追加语料 {label} ===")
+        violations += evaluate(ChineseProductToolRetriever(), sample, directories, args.show_misses)
     return int(violations > 0)
 
 
