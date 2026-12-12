@@ -739,7 +739,7 @@ pnpm lint              # 前端
 | 任务 | 环境 | 每次运行的检查 |
 | --- | --- | --- |
 | `backend` | Python 3.13、uv 0.13.13 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
-| `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、商品卡片时间线、Next.js 类型检查与构建、嵌入组件构建 |
+| `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
 
 Ruff 和 ESLint 检查改动文件的全文。PR 比较目标分支与模拟合并结果，推送比较推送前后，手动运行比较所选提交与第一父提交。仓库仍有历史 lint 错误，修改旧文件时需一并处理该文件的报错。
 
@@ -756,7 +756,7 @@ uv run --locked python scripts/verify_chat_concurrency.py
 cd ../frontend
 pnpm install --frozen-lockfile
 pnpm build:packages
-pnpm exec tsx scripts/verify-product-timeline.ts
+for test_script in scripts/verify-*-timeline.ts; do pnpm exec tsx "$test_script"; done
 pnpm build
 pnpm build:embed
 ```

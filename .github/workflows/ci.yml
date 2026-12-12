@@ -84,10 +84,12 @@ jobs:
           git diff --relative --name-only --diff-filter=ACMRT -z "$BASE_SHA" HEAD -- \
             '*.js' '*.jsx' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' |
             xargs -0 -r pnpm exec eslint --
-      - name: Build both SDKs and verify the product timeline
+      - name: Build both SDKs and verify chat timelines
         run: |
           pnpm build:packages
-          pnpm exec tsx scripts/verify-product-timeline.ts
+          for test_script in scripts/verify-*-timeline.ts; do
+            pnpm exec tsx "$test_script"
+          done
       - name: Build Next.js with type checking
         run: pnpm build
       - name: Build the embedded widget
