@@ -135,6 +135,16 @@ async def _build_single_agent(
         deferred = DEFERRED_PRODUCT_TOOLS.intersection(tool.name for tool in tools)
         if deferred:
             middlewares.append(ProductToolSearchMiddleware(deferred, agent_id=config.agent_id))
+            # 当模型只看到发现入口时，说明未加载和无权限的区别，避免直接拒绝购买请求。
+            system_prompt += (
+                "\n需要尚未显示的导购工具时，先调用 tool_search 描述任务，"
+                "不要在查询词中附带个人信息。找到工具后再调用，未找到时不要猜测。"
+            )
+            if "get_product_purchase_links" in deferred:
+                system_prompt += (
+                    "用户要购买地址或下单入口时，必须先查找购买链接工具，"
+                    "用用户指定的商品编号核实，只能提供工具实际返回的网址。"
+                )
             search_enabled = True
 
     # 5. 确定结构化输出格式

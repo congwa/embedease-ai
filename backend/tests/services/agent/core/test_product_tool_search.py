@@ -166,6 +166,7 @@ async def test_discovery_executes_real_purchase_then_resets_each_turn(script, ca
         messages = await script.run(graph, [SEARCH], [BUY])
         assert script.tools(0) == RESIDENT | {"tool_search"}
         assert script.tools(1) == script.tools(2) == script.tools(0) | {PURCHASE}
+        assert "先查找购买链接工具" in script.requests[0]["messages"][0]["content"]
         assert messages[0].artifact == [PURCHASE]
         link = json.loads(messages[1].content)["links"][0]
         assert link["url"] == "https://example.invalid/cup"
@@ -184,6 +185,7 @@ async def test_no_simultaneous_or_unauthorized_call(script):
     with patch("app.services.agent.tools.product.purchase.get_db_context") as query:
         graph = await build_agent(config(), saver)
         messages = await script.run(graph, [SEARCH, BUY])
+        assert "先查找购买链接工具" in script.requests[0]["messages"][0]["content"]
         assert messages[0].artifact == [PURCHASE]
         assert messages[1].status == "error"
         reduced = config(tool_whitelist=["search_products", "find_similar_products"])
@@ -217,6 +219,10 @@ async def test_tool_search_is_opt_in_and_product_only(script, options, expected)
     graph = await build_agent(config(**options), InMemorySaver())
     await script.run(graph)
     assert script.tools(0) == expected
+    prompt = script.requests[0]["messages"][0]["content"]
+    assert ("先调用 tool_search" in prompt) == ("tool_search" in expected)
+    if options.get("role_tag") or options.get("type") == "custom":
+        assert "先查找购买链接工具" not in prompt
 
 
 @pytest.mark.anyio

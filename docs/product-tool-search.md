@@ -14,7 +14,7 @@
 | 按需加载 | `find_similar_products`、`get_product_purchase_links`、`list_featured_products`、`list_products_by_attribute` |
 | 按需加载的分类工具 | `list_all_categories`、`list_products_by_category`、`get_category_overview`、`suggest_related_categories` |
 
-[中文检索中间件](../backend/app/services/agent/middleware/product_tool_search.py)使用 LangChain 1.6 的 `ToolSearchMiddleware` 和默认的 `bind` 加载模式。模型通过 `tool_search` 提交需求。检索器在本机归一化查询，按工具名、中文别名和类目动作匹配，最多返回 5 个工具。没有匹配时保留常驻工具，并提示模型询问用户。默认只用本地规则。
+[中文检索中间件](../backend/app/services/agent/middleware/product_tool_search.py)使用 LangChain 1.6 的 `ToolSearchMiddleware` 和默认的 `bind` 加载模式。模型通过 `tool_search` 提交需求。检索器在本机归一化查询，按工具名、中文别名和类目动作匹配，最多返回 5 个工具。没有匹配时保留常驻工具，并提示模型询问用户。默认只用本地规则。只有取得购买工具授权的导购才会收到购买指引，先查找工具并用商品编号核对实际地址。
 
 例如，“涂层为陶瓷的商品有哪些”按字段值筛选，“这只杯子是什么材质”交给常驻的详情工具。“类目平均价格”对应概览，“每个类别和价格区间”对应全店目录。“新品款式”优先加载精选，“这两款哪个更划算”由常驻比较工具处理。只点明一个陌生类目而没有具体动作时，最多给出全店目录和类内列表两项。
 
@@ -102,4 +102,4 @@ RUN_LIVE_PRODUCT_TOOL_SEARCH=1 uv run --locked pytest -s -v \
 | 全量绑定 | 无 | `get_product_purchase_links` | 1,467 + 1,633 | 3,100 |
 | 中文按需加载 | P0079 杯子购买链接 商品信息 | `tool_search` → `get_product_purchase_links` | 366 + 764 + 925 | 2,055 |
 
-两组最终回答都包含内存库中的正确链接。表中输入量来自模型响应，复跑时改写和用量可能变化。这一次成功查询无法代表整批任务的成功率、成本或首字延迟。扩大使用前应在新问法上联合评估模型改写、最终执行、每个成功任务的输入 Token 与首字 P95。
+两组最终回答都包含内存库中的正确链接。表中输入量来自最初的模型响应。加上购买指引及语义检索后，真实模型再次成功发现工具并返回正确链接。复跑时改写和用量可能变化。这一次成功查询无法代表整批任务的成功率、成本或首字延迟。扩大使用前应在新问法上联合评估模型改写、最终执行、每个成功任务的输入 Token 与首字 P95。
