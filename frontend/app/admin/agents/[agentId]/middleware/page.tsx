@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useAgentDetail } from "@/lib/hooks/use-agents";
 import { updateAgent, type MiddlewareFlags, type PIIRule } from "@/lib/api/agents";
-import { getMiddlewareLabel, type MiddlewareFlagKey } from "@/lib/config/labels";
+import { getAgentMiddlewareKeys, getMiddlewareLabel } from "@/lib/config/labels";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PIIConfigCard } from "@/components/admin/pii";
 import {
@@ -397,16 +397,19 @@ export default function MiddlewareConfigPage() {
           <CardDescription>常用中间件的开关配置</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {(["todo_enabled", "tool_retry_enabled", "tool_limit_enabled", "memory_enabled"] as MiddlewareFlagKey[]).map((key, index, arr) => {
+          {getAgentMiddlewareKeys(agent, [
+            "todo_enabled", "tool_retry_enabled", "tool_limit_enabled", "memory_enabled",
+          ]).map((key, index, arr) => {
             const info = getMiddlewareLabel(key);
             return (
               <div key={key}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-4">
                   <div>
-                    <Label>{info.label}</Label>
+                    <Label htmlFor={key}>{info.label}</Label>
                     <p className="text-xs text-zinc-500">{info.desc}</p>
                   </div>
                   <Switch
+                    id={key}
                     checked={getBoolValue(key)}
                     onCheckedChange={(v) => handleChange(key, v)}
                   />

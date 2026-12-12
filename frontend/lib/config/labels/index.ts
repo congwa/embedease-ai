@@ -21,6 +21,7 @@ export { TOOL_CATEGORY_LABELS, getToolCategoryLabel } from "./tool-categories";
 export {
   MIDDLEWARE_LABELS,
   getMiddlewareLabel,
+  getAgentMiddlewareKeys,
   MIDDLEWARE_PIPELINE_LABELS,
   getMiddlewarePipelineLabel,
   MIDDLEWARE_FLAG_KEYS,

@@ -18,7 +18,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { PageHeader } from "@/components/admin";
-import { getAgentTypeLabel, getMiddlewareLabel, MIDDLEWARE_FLAG_KEYS, type MiddlewareFlagKey } from "@/lib/config/labels";
+import { getAgentTypeLabel, getAgentMiddlewareKeys, getMiddlewareLabel, MIDDLEWARE_FLAG_KEYS } from "@/lib/config/labels";
 import { InfoPopover } from "@/components/ui/info-popover";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -437,10 +437,10 @@ export default function SettingsPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {MIDDLEWARE_FLAG_KEYS.map((key) => {
+                      {getAgentMiddlewareKeys(agent).map((key) => {
                         const info = getMiddlewareLabel(key);
                         const globalValue = middlewareDefaults[key as keyof typeof middlewareDefaults];
-                        const agentValue = agent.middleware_flags?.[key as MiddlewareFlagKey];
+                        const agentValue = agent.middleware_flags?.[key];
                         return (
                           <MiddlewareCompareRow
                             key={key}

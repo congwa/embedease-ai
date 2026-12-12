@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/admin";
 import { InfoPopover } from "@/components/ui/info-popover";
-import { getMiddlewareLabel, MIDDLEWARE_FLAG_KEYS, type MiddlewareFlagKey } from "@/lib/config/labels";
+import { getAgentMiddlewareKeys, getMiddlewareLabel } from "@/lib/config/labels";
 import type { Agent } from "@/lib/api/agents";
 
 export interface MiddlewareFlagsCardProps {
@@ -27,9 +27,9 @@ export function MiddlewareFlagsCard({ agent, showInfoPopover = false }: Middlewa
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {MIDDLEWARE_FLAG_KEYS.map((key) => {
+        {getAgentMiddlewareKeys(agent).map((key) => {
           const info = getMiddlewareLabel(key);
-          const value = agent.middleware_flags?.[key as MiddlewareFlagKey];
+          const value = agent.middleware_flags?.[key];
           // 只显示布尔值开关，跳过其他配置字段
           if (typeof value !== "boolean" && value !== undefined && value !== null) {
             return null;

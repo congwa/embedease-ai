@@ -13,7 +13,9 @@ import {
   Sparkles,
   Settings,
   Shield,
+  Search,
 } from "lucide-react";
+import type { Agent } from "@/lib/api/agents";
 import type { MiddlewareInfo, MiddlewarePipelineInfoExtended } from "./types";
 
 // ========== 中间件开关配置 ==========
@@ -33,6 +35,11 @@ export const MIDDLEWARE_LABELS: Record<string, MiddlewareInfo> = {
     label: "上下文压缩",
     desc: "压缩长对话保持上下文",
     icon: FileText,
+  },
+  product_tool_search_enabled: {
+    label: "中文导购工具搜索（试用）",
+    desc: "每轮按需加载已授权的低频工具，如查找平替、获取购买链接。搜索工具可能增加一次模型调用。",
+    icon: Search,
   },
   tool_retry_enabled: {
     label: "工具重试",
@@ -283,7 +290,18 @@ export const MIDDLEWARE_FLAG_KEYS = [
   "context_editing_enabled",
 ] as const;
 
-export type MiddlewareFlagKey = (typeof MIDDLEWARE_FLAG_KEYS)[number];
+type CommonFlagKey = (typeof MIDDLEWARE_FLAG_KEYS)[number];
+export type MiddlewareFlagKey = CommonFlagKey | "product_tool_search_enabled";
+
+/** 商品搜索只出现在普通导购 Agent 的配置、概览和对比中，没有全局默认开关。 */
+export function getAgentMiddlewareKeys(
+  agent: Pick<Agent, "type" | "role_tag">,
+  common: readonly CommonFlagKey[] = MIDDLEWARE_FLAG_KEYS,
+): readonly MiddlewareFlagKey[] {
+  return agent.type === "product" && !agent.role_tag
+    ? [...common, "product_tool_search_enabled"]
+    : common;
+}
 
 /** 获取所有中间件开关配置列表 */
 export function getAllMiddlewareFlags(): Array<{ key: MiddlewareFlagKey; info: MiddlewareInfo }> {
