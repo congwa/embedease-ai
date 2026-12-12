@@ -26,6 +26,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -58,7 +59,7 @@ class ListFeaturedProductsResponse(BaseModel):
 
 @tool
 async def list_featured_products(
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     tag: Annotated[
         str | None,
         Field(

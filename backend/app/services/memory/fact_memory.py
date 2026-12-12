@@ -27,7 +27,6 @@ from app.core.config import settings
 from app.core.logging import get_logger
 from app.services.memory.models import Fact, MemoryAction
 from app.services.memory.prompts import FACT_EXTRACTION_PROMPT, MEMORY_ACTION_PROMPT
-from app.services.memory.vector_store import get_memory_vector_store
 
 logger = get_logger("memory.fact")
 
@@ -126,8 +125,8 @@ class FactMemoryService:
 
     async def _get_memory_model(self):
         """获取 Memory 专用模型（优先使用数据库配置）"""
-        from app.core.llm import get_chat_model
         from app.core.database import get_db_context
+        from app.core.llm import get_chat_model
         
         # 尝试从数据库获取有效 LLM 配置
         try:
@@ -182,7 +181,7 @@ class FactMemoryService:
                 ]
             )
 
-            content = response.content
+            content = response.text
             if isinstance(content, str):
                 # 尝试提取 JSON
                 content = content.strip()
@@ -246,7 +245,7 @@ class FactMemoryService:
                 ]
             )
 
-            content = response.content
+            content = response.text
             if isinstance(content, str):
                 content = content.strip()
                 if content.startswith("```"):

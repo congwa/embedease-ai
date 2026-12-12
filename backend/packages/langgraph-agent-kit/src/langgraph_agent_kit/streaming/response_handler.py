@@ -17,15 +17,12 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from langgraph_agent_kit.core.events import StreamEventType
 from langgraph_agent_kit.streaming.content_parser import parse_content_blocks
-
-if TYPE_CHECKING:
-    from langgraph_agent_kit.core.emitter import QueueDomainEmitter
 
 __all__ = ["StreamingResponseHandler"]
 
@@ -108,7 +105,7 @@ class StreamingResponseHandler:
         parsed = parse_content_blocks(msg)
 
         # 文本增量
-        text_delta = parsed.text
+        text_delta = parsed.reply_text(has_content=self.content_events > 0)
         if text_delta:
             self.full_content += text_delta
             self.content_events += 1
@@ -168,7 +165,7 @@ class StreamingResponseHandler:
 
         # 兜底：如果之前没有收到任何 content chunk
         if self.content_events == 0:
-            text_delta = parsed.text
+            text_delta = parsed.reply_text()
             if text_delta:
                 self.full_content += text_delta
                 self.content_events += 1

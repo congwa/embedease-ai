@@ -148,6 +148,7 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     def _build_pii_middlewares():
         """构建 PII 检测中间件列表（支持多规则）"""
         import json
+
         from langchain.agents.middleware.pii import PIIMiddleware
 
         middlewares = []
@@ -237,6 +238,7 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     def _build_model_fallback_middleware():
         """构建模型降级中间件"""
         import json
+
         from langchain.agents.middleware.model_fallback import ModelFallbackMiddleware
 
         try:
@@ -268,9 +270,10 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     def _build_context_editing_middleware():
         """构建上下文编辑中间件"""
         import json
+
         from langchain.agents.middleware.context_editing import (
-            ContextEditingMiddleware,
             ClearToolUsesEdit,
+            ContextEditingMiddleware,
         )
 
         try:
@@ -508,6 +511,7 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 15: PII 检测（支持多规则）
     if _is_enabled("pii_enabled", "AGENT_PII_ENABLED"):
         import json
+
         from langchain.agents.middleware.pii import PIIMiddleware
 
         # 获取规则（优先 Agent 配置，fallback 到全局默认）
@@ -565,6 +569,7 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 26: 模型降级（支持 Agent 级配置）
     if _is_enabled("model_fallback_enabled", "AGENT_MODEL_FALLBACK_ENABLED"):
         import json
+
         from langchain.agents.middleware.model_fallback import ModelFallbackMiddleware
 
         fallback_models = _get("model_fallback_models", None)
@@ -655,9 +660,10 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 84: 上下文编辑（支持 Agent 级配置）
     if _is_enabled("context_editing_enabled", "AGENT_CONTEXT_EDITING_ENABLED"):
         import json
+
         from langchain.agents.middleware.context_editing import (
-            ContextEditingMiddleware,
             ClearToolUsesEdit,
+            ContextEditingMiddleware,
         )
 
         exclude_tools = _get("context_editing_exclude_tools", None)

@@ -12,6 +12,7 @@ import uuid
 from typing import Annotated, Any
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
@@ -32,7 +33,7 @@ class GuideUserResult(BaseModel):
 @tool
 def guide_user(
     user_message: Annotated[str, Field(description="用户本轮输入（原文）")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     stage: Annotated[
         str | None,
         Field(

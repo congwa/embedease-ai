@@ -9,7 +9,7 @@ alwaysApply: true
 
 # EmbedEase AI 后端架构
 
-基于 **FastAPI + LangChain v1.2 + LangGraph** 的多智能体商品推荐系统。
+基于 **FastAPI + LangChain 1.6 + LangGraph 1.3** 的商品推荐与智能客服系统。详见[运行时升级与功能规划](langchain-1.6-roadmap.md)。
 
 ## 目录结构
 

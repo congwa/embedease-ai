@@ -28,7 +28,7 @@
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)](https://www.docker.com/)
 [![Python](https://img.shields.io/badge/Python-3.13-green?logo=python)](https://www.python.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
-[![LangChain](https://img.shields.io/badge/LangChain-v1.2-orange)](https://langchain.com/)
+[![LangChain](https://img.shields.io/badge/LangChain-v1.6-orange)](https://langchain.com/)
 [![React](https://img.shields.io/badge/React-19-blue?logo=react)](https://react.dev/)
 
 </div>
@@ -962,6 +962,7 @@ LLM_CHAT_MODEL=gpt-4
 
 ## �📞 获取帮助
 
+- [LangChain 1.6 升级记录与功能规划](docs/langchain-1.6-roadmap.md)
 - 📖 **详细文档**：查看各子目录的 README
 - 📄 **API 文档**：访问 `http://localhost:8000/docs`
 - 🐛 **报告问题**：提交 GitHub Issue

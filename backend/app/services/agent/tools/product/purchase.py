@@ -23,6 +23,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -56,7 +57,7 @@ async def get_product_purchase_links(
     product_ids: Annotated[
         str, Field(description="商品编号列表，多个编号用逗号分隔，如：P0079,P0080,P0081")
     ],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
 ) -> str:
     """获取指定商品的购买链接。
 

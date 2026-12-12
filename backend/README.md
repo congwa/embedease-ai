@@ -1,6 +1,8 @@
 # 商品推荐 Agent 后端
 
-基于 LangChain v1.1 + FastAPI + Qdrant 的智能商品推荐系统后端。
+基于 LangChain 1.6、LangGraph 1.3、FastAPI 和 Qdrant 的商品推荐与智能客服后端。
+
+[升级记录、工具搜索实验与功能规划](../docs/langchain-1.6-roadmap.md)
 
 ## 快速开始
 
@@ -8,7 +10,7 @@
 
 ```bash
 cd backend
-uv sync
+uv sync --locked
 ```
 
 ### 2. 配置环境变量
@@ -117,8 +119,8 @@ LOG_VERBOSE_AGENT=true uv run python -m app.main
 ## 技术栈
 
 - **FastAPI**: Web 框架
-- **LangChain v1.1**: AI Agent 框架
-- **LangGraph**: 状态图管理
+- **LangChain 1.6**: AI Agent 框架
+- **LangGraph 1.3**: 状态图管理
 - **SQLite**: 数据库
 - **Qdrant**: 向量数据库
 - **硅基流动**: LLM + Embedding API

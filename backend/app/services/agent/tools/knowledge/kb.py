@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from langchain.tools import ToolRuntime
 from langchain_core.tools import tool
+from langgraph_agent_kit import ChatContext
 
 from app.core.logging import get_logger
 
@@ -36,7 +37,7 @@ def create_kb_search_tool(config: "AgentConfig") -> Callable[..., Any] | None:
     rerank_enabled = knowledge_config.rerank_enabled
 
     @tool(response_format="content_and_artifact")
-    async def kb_search(query: str, runtime: ToolRuntime) -> tuple[str, dict | None]:
+    async def kb_search(query: str, runtime: ToolRuntime[ChatContext]) -> tuple[str, dict | None]:
         """搜索内部知识库，获取相关文档
 
         Args:

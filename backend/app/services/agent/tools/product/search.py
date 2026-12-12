@@ -28,6 +28,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
@@ -69,7 +70,7 @@ async def search_products(
     query: Annotated[
         str, Field(description="用户的搜索需求描述，必须是单一商品或品类，不能包含多个商品类型")
     ],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     min_price: Annotated[float | None, Field(description="明确预算下限（元）", ge=0)] = None,
     max_price: Annotated[float | None, Field(description="明确预算上限（元）", ge=0)] = None,
     category: Annotated[str | None, Field(description="明确的商品分类；未确定时留空")] = None,

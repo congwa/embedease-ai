@@ -25,6 +25,7 @@ def pytest_configure(config):
     """pytest 配置钩子 - 在任何测试导入之前设置环境变量"""
     # 先加载 .env 文件，覆盖 tests/conftest.py 中的默认值
     from pathlib import Path
+
     from dotenv import load_dotenv
     _env_path = Path(__file__).parents[3] / ".env"
     if _env_path.exists():
@@ -72,7 +73,7 @@ def pytest_configure(config):
 
     # 重置 LLM 相关的 lru_cache（避免使用错误的 base_url）
     try:
-        from app.core.llm import get_chat_model, get_memory_model, get_embeddings
+        from app.core.llm import get_chat_model, get_embeddings, get_memory_model
         get_chat_model.cache_clear()
         get_memory_model.cache_clear()
         get_embeddings.cache_clear()
@@ -90,28 +91,12 @@ def pytest_unconfigure(config):
 
 @pytest.fixture(autouse=True)
 async def ensure_db_initialized():
-    """确保测试数据库已初始化（每个测试前检查）
-    
-    重要：每个测试前都要重置 checkpointer，因为 asyncio.Lock 绑定到特定的事件循环。
-    pytest-anyio 可能为每个测试创建新的事件循环，导致 Lock 失效。
-    """
+    """复用测试库表结构，各用例在自己的事件循环内创建和释放连接。"""
     global _db_initialized
     
+    from app.core.db.provider import close_database_provider
+    from app.core.llm import get_chat_model, get_embeddings, get_memory_model
     from app.services.agent.core.service import agent_service
-
-    # 每次测试前都重置 checkpointer（避免事件循环绑定问题）
-    agent_service._checkpointer = None
-    agent_service._agents = {}  # 清除缓存的 agent 实例
-    
-    # 重置 checkpointer 单例（完全重置，避免事件循环绑定问题）
-    try:
-        import app.core.db.checkpointer as checkpointer_module
-        # 重置模块级单例
-        checkpointer_module._manager = None
-        # 重置类级单例
-        checkpointer_module.CheckpointerManager._instance = None
-    except Exception:
-        pass
 
     if not _db_initialized:
         from app.core.database import init_db
@@ -141,4 +126,12 @@ async def ensure_db_initialized():
 
         _db_initialized = True
 
-    yield
+    try:
+        yield
+    finally:
+        # 在本轮事件循环结束前回收检查点和连接，避免 SQLite 线程阻塞退出。
+        await agent_service.close()
+        await close_database_provider()
+        get_chat_model.cache_clear()
+        get_memory_model.cache_clear()
+        get_embeddings.cache_clear()

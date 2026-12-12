@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y \
 RUN curl -LsSf https://astral.sh/uv/install.sh | sh
 ENV PATH="/root/.local/bin:$PATH"
 
-# 复制依赖文件
+# Agent Kit 是 uv 工作区依赖，安装锁定版本时需要一并提供源码。
 COPY pyproject.toml uv.lock ./
+COPY packages ./packages
 
 # 安装 Python 依赖
 RUN uv sync --frozen --no-dev

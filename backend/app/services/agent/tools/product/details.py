@@ -29,6 +29,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
@@ -52,7 +53,7 @@ class ProductDetail(BaseModel):
 @tool
 async def get_product_details(
     product_id: Annotated[str, Field(description="商品ID，如 P001")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
 ) -> str:
     """获取指定商品的详细信息。
 
