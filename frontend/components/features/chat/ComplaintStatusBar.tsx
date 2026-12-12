@@ -16,6 +16,7 @@ type ComplaintStage =
   | "processing"   // 处理中
   | "reviewing"    // 审查中
   | "handoff"      // 等待人工
+  | "answered"    // 已答复，尚未结单
   | "resolved";    // 已解决
 
 const STAGES: { id: ComplaintStage; label: string }[] = [
@@ -36,7 +37,7 @@ function inferStage(events: ComplaintEventItem[]): ComplaintStage | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
     if (e.eventType === "handoff_requested") return "handoff";
-    if (e.eventType === "review_passed") return "resolved";
+    if (e.eventType === "review_passed") return e.ticketStatus === "resolved" ? "resolved" : "answered";
     if (e.eventType === "review_rejected") return "processing";
     if (e.eventType === "review_pending") return "reviewing";
     if (e.eventType === "task_started" || e.eventType === "task_created") return "processing";
@@ -54,7 +55,7 @@ function inferStage(events: ComplaintEventItem[]): ComplaintStage | null {
 function inferIssueTag(events: ComplaintEventItem[]): string | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i];
-    if (e.eventType === "ticket_created" || e.eventType === "ticket_merged") {
+    if (e.eventType === "ticket_created") {
       if (e.description && e.description !== "系统已开始围绕当前问题单推进处理") {
         return e.description;
       }
@@ -81,6 +82,17 @@ export function ComplaintStatusBar({ complaintEvents, className }: ComplaintStat
 
   if (!stage) return null;
 
+  // 对已发出答复、仍待补充资料的工单，不显示结单或持续加载。
+  if (stage === "answered") {
+    return (
+      <div role="status" className={cn("flex items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground", className)}>
+        <ClipboardList className="size-3.5" aria-hidden="true" />
+        {issueTag && <span>{issueTag}</span>}
+        <span>已答复，问题单仍在处理中</span>
+      </div>
+    );
+  }
+
   // 转人工状态独立渲染
   if (stage === "handoff") {
     return (
@@ -89,7 +101,7 @@ export function ComplaintStatusBar({ complaintEvents, className }: ComplaintStat
         className
       )}>
         <Headphones className="h-3.5 w-3.5 shrink-0" />
-        <span className="font-medium">已转人工客服</span>
+        <span className="font-medium">已请求人工客服</span>
         {issueTag && (
           <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400">
             {issueTag}

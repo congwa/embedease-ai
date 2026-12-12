@@ -238,8 +238,9 @@ class Settings(BaseSettings):
     # 主模型失败时自动切换备用模型，提高可用性
     AGENT_MODEL_FALLBACK_ENABLED: bool = False  # 是否启用 ModelFallbackMiddleware
     # 备选模型列表（JSON 数组），格式: ["provider:model_name", ...]
-    # 按优先级排序，主模型失败后依次尝试
+    # 选取当前提供商第一个不同于主模型的候选
     AGENT_MODEL_FALLBACK_MODELS: str = "[]"
+    AGENT_MODEL_FALLBACK_TIMEOUT_SECONDS: float = Field(default=60, gt=0, le=600)
 
     # ========== Agent 模型调用限制中间件配置 ==========
     # 限制模型调用次数，防止死循环和成本失控
@@ -265,6 +266,14 @@ class Settings(BaseSettings):
     # False: 使用旧实现（legacy）
     USE_AGENT_SDK: bool = True
 
+    # 只读订单查询仅向显式启用的客诉 Agent 开放，签名密钥与服务令牌独立保管。
+    ORDER_MCP_ENABLED: bool = False
+    ORDER_MCP_AGENT_IDS: list[str] = Field(default_factory=list)
+    ORDER_MCP_URL: str = ""
+    ORDER_MCP_BEARER: str = Field(default="", repr=False, exclude=True)
+    ORDER_MCP_SIGNING_KEY: str = Field(default="", repr=False, exclude=True)
+    ORDER_MCP_TIMEOUT_SECONDS: float = Field(default=4.0, gt=0, le=15)
+
     # ========== 客诉巡查调度配置 ==========
     # 巡查任务负责发现 blocked / pending_review / handoff_pending 超时与返工死循环。
     COMPLAINT_PATROL_ENABLED: bool = True
@@ -275,6 +284,9 @@ class Settings(BaseSettings):
     COMPLAINT_PATROL_HANDOFF_PENDING_TIMEOUT_MINUTES: int = 10
     COMPLAINT_PATROL_HANDOFF_REMINDER_COOLDOWN_MINUTES: int = 30
     COMPLAINT_PATROL_REWORK_LIMIT: int = 3
+    # 专用于外发审批的坐席、令牌摘要和 Agent 范围。空配置关闭审批入口。
+    COMPLAINT_APPROVAL_OPERATORS: str = Field(default="", repr=False, exclude=True)
+    COMPLAINT_APPROVAL_TTL_MINUTES: int = Field(default=30, ge=1, le=1440)
     COMPLAINT_SCORE_SNAPSHOT_ENABLED: bool = True
     COMPLAINT_SCORE_SNAPSHOT_CRON: str = "30 2 * * *"
     COMPLAINT_SCORE_SNAPSHOT_RUN_ON_START: bool = False

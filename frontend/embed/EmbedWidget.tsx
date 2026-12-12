@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useState, useCallback, useEffect, useRef } from "react";
-import { MessageCircle, X, Trash2, Minus, AlertCircle, ArrowUp, Square, Headphones, Bot } from "lucide-react";
+import { MessageCircle, X, Trash2, Minus, AlertCircle, Headphones, Bot } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import "./embed.css";
 import { useEmbedWebSocket, type SupportMessage, type ConversationState } from "./useWebSocket";
 import { EmbedRichInput } from "./EmbedRichInput";
+import { ChatCitations } from "@/components/features/chat/ChatCitations";
+import { parseCitations } from "@/lib/chat-citations";
+import type { ChatCitation } from "@/types/chat";
 
 interface EmbedConfig {
   apiBaseUrl?: string;
@@ -26,6 +29,7 @@ interface Message {
   role: "user" | "assistant" | "human_agent" | "system";
   content: string;
   operator?: string;
+  citations?: ChatCitation[];
 }
 
 // 简化版 API 调用
@@ -142,8 +146,6 @@ export function EmbedWidget({ config }: EmbedWidgetProps) {
     conversationState,
     agentTyping,
     sendMessage: wsSendMessage,
-    setTyping: wsSetTyping,
-    requestHandoff,
   } = useEmbedWebSocket({
     conversationId,
     userId,
@@ -201,7 +203,7 @@ export function EmbedWidget({ config }: EmbedWidgetProps) {
           const conv = await createConversation(apiBaseUrl, userId);
           convId = conv.id;
           setConversationId(convId);
-        } catch (err) {
+        } catch {
           setError("创建会话失败");
           return;
         }
@@ -254,6 +256,32 @@ export function EmbedWidget({ config }: EmbedWidgetProps) {
                   : m
               )
             );
+          } else if (event.type === "assistant.citations" || event.type === "assistant.final") {
+            // 与主站一致，同一条回答的最终引用快照覆盖先前的独立事件。
+            const payload = event.payload as { items?: unknown; citations?: unknown; content?: unknown };
+            const items = event.type === "assistant.citations" ? payload?.items : payload?.citations;
+            const citations = Array.isArray(items) ? parseCitations(items) : undefined;
+            const content = event.type === "assistant.final" && typeof payload?.content === "string"
+              ? payload.content
+              : undefined;
+            setMessages((prev) => prev.map((m) => m.id === assistantMsg.id
+              ? { ...m, content: content || m.content, citations: citations ?? m.citations }
+              : m
+            ));
+          } else if (event.type === "complaint.handoff_requested" ||
+                     event.type === "complaint.review.rejected" ||
+                     event.type === "error") {
+            // 转接或驳回时没有可外发的候选正文，不向访客展示审查详情。
+            const notice = event.type === "complaint.handoff_requested"
+              ? "已请求人工客服接手，请稍候。"
+              : event.type === "complaint.review.rejected"
+                ? "当前问题还需要核实，暂时无法确认处理结果。"
+                : "回复中断，请稍后重试。";
+            setMessages((prev) => prev.map((m) => {
+              if (m.id !== assistantMsg.id) return m;
+              if (event.type === "error" && m.content) return { ...m, content: m.content + "\n\n" + notice };
+              return { ...m, role: "system", content: notice, citations: undefined };
+            }));
           }
         }
       } catch (err) {
@@ -300,14 +328,6 @@ export function EmbedWidget({ config }: EmbedWidgetProps) {
       handleAbort();
     } else if (input.trim()) {
       sendMessage(input);
-    }
-  };
-
-  // 键盘事件
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSubmit();
     }
   };
 
@@ -411,6 +431,7 @@ export function EmbedWidget({ config }: EmbedWidgetProps) {
                     {msg.role !== "system" && (
                       <div className="embed-message-content embed-markdown">
                         <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                        <ChatCitations items={msg.citations} apiBaseUrl={apiBaseUrl} />
                       </div>
                     )}
                   </div>

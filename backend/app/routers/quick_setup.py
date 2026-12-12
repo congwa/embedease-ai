@@ -433,8 +433,9 @@ async def get_provider_models(provider_id: str) -> list[dict[str, Any]]:
         if not model_name:
             continue
         
+        # 备用模型请求必须发送供应商的模型 ID，展示名可能带空格或缺少命名空间。
         result.append({
-            "id": model_name,
+            "id": model_data.get("id") or model_id,
             "name": _format_model_name(model_name),
             "reasoning": model_data.get("reasoning", False),
             "tool_call": model_data.get("tool_call", False),

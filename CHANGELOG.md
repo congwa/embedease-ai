@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 客服工作台可按需启用[双人审批](docs/complaint-approvals.md)，逐条核对延迟发货的物流与补偿询问，支持改语气、驳回、断点恢复和重复发送保护。
 - 后端升级至 LangChain 1.6.0、LangGraph 1.3.3，更新模型适配器和检查点依赖。新增[升级说明和功能规划](docs/langchain-1.6-roadmap.md)及商品工具搜索对照脚本。
+- 普通 Agent 的上下文压缩可按需[保留关键信息](docs/conversation-summary.md)，在用户更正预算、撤回偏好、修改订单号或从人工接待返回后使用最新条件。默认关闭。
 
 ### Fixed
 
@@ -27,8 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- 普通聊天与客诉支持按 Agent 配置[模型临时故障恢复](docs/model-fallback.md)。每轮最多切换一次，开始输出或调用工具后停止切换。管理页显示当前可用候选，保存时保留其他中间件配置。
+
 - 知识库文档上传、版本化入库、重建与删除流程，以及带出处的检索和原文引用能力。
+- [客诉政策核验](docs/complaint-evidence.md)支持延迟发货赔付条款引用、补单号和带依据转人工。主站与嵌入组件可查看原文，客服工作台显示已查资料和待核实事项。
+- 客诉支持按需启用[只读订单和物流查询](docs/complaint-orders.md)。验证商户身份后可在同一问题单补单号或重试，查询结果仅展示给当前客户。
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
+- 商品推荐 Agent 可试用[中文导购工具搜索](docs/product-tool-search.md)，只在授权范围内按需加载低频工具，每轮重新校验，默认关闭。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
 - GitHub Actions 在 PR 和主分支推送时并行验证前后端，可手动运行同一套检查。
 

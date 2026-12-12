@@ -16,9 +16,17 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.core.model_fallback import ModelTurn
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.agent import AgentConfig
-from app.schemas.complaint import ComplaintTriageResult, ExecutorResult, PlannerDecision
+from app.schemas.complaint import (
+    ComplaintEvidence,
+    ComplaintTriageResult,
+    ExecutorResult,
+    PlannerDecision,
+)
+from app.services.complaint.evidence import compensation_topic, record_tool_result
+from app.services.complaint.order_lookup import OrderLookup
 
 ORDER_ID_PATTERN = re.compile(r"(?:订单号?|单号|order[\s:_-]*id)[：:\s#-]*([A-Za-z0-9-]{6,})", re.IGNORECASE)
 PLAIN_ORDER_ID_PATTERN = re.compile(r"\b\d{6,20}\b")
@@ -33,7 +41,10 @@ class ExecutorService:
     规则模板模式，保证主链路在任何情况下都能产出候选回复。
     """
 
-    def __init__(self, session: AsyncSession, *, agent_config: AgentConfig | None = None):
+    def __init__(
+        self, session: AsyncSession, *, agent_config: AgentConfig | None = None,
+        order_lookup: OrderLookup | None = None,
+    ):
         """初始化 executor 服务。
 
         Args:
@@ -41,6 +52,7 @@ class ExecutorService:
         """
         self.session = session
         self.agent_config = agent_config
+        self.order_lookup = order_lookup
 
     async def execute(
         self,
@@ -49,6 +61,7 @@ class ExecutorService:
         triage_result: ComplaintTriageResult,
         planner_decision: PlannerDecision,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
     ) -> ExecutorResult:
         """执行当前轮分派任务并输出标准化结果。
 
@@ -56,8 +69,23 @@ class ExecutorService:
         """
         collected_slots = self._extract_slots(last_user_message, existing_slots=ticket.slot_data or {})
 
+        topic = compensation_topic(last_user_message, collected_slots, triage_result.primary_issue_tag)
+        if topic:
+            collected_slots["compensation_topic"] = topic
+        if triage_result.requested_human or triage_result.risk_level == "high" or planner_decision.should_handoff:
+            result = self._build_handoff_result(triage_result)
+            result.collected_slots = collected_slots
+            result.handoff_reason = (
+                "用户要求转人工" if triage_result.requested_human else "当前问题需要人工介入"
+            )
+            return result
+
+        if self.order_lookup and planner_decision.task_type == "order_lookup":
+            return await self.order_lookup.execute(ticket, last_user_message)
+
         try:
             return await self._execute_with_llm(
+                model_turn=model_turn,
                 ticket=ticket,
                 triage_result=triage_result,
                 planner_decision=planner_decision,
@@ -67,7 +95,7 @@ class ExecutorService:
         except Exception as e:
             logger.warning(
                 "LLM executor 执行失败，降级为规则模板",
-                error=str(e),
+                error_type=type(e).__name__,
                 agent_tag=planner_decision.assigned_agent_tag,
             )
             return self._execute_with_rules(
@@ -84,6 +112,7 @@ class ExecutorService:
         triage_result: ComplaintTriageResult,
         planner_decision: PlannerDecision,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
         collected_slots: dict,
     ) -> ExecutorResult:
         """使用 LLM + complaint tools 执行岗位任务。
@@ -96,9 +125,12 @@ class ExecutorService:
         from app.core.chat_models import ParsedContent, parse_content_blocks
         from app.core.llm import get_chat_model
 
-        llm = get_chat_model()
         tools = self._build_executor_tools()
-        model: Any = llm.bind_tools(tools) if tools else llm
+
+        def invoke_model(llm):
+            """仅切换模型调用，每次都绑定同一组已授权的工具。"""
+            model = llm.bind_tools(tools) if tools else llm
+            return model.ainvoke(messages)
 
         system_prompt = self._build_executor_system_prompt(
             ticket=ticket,
@@ -114,10 +146,31 @@ class ExecutorService:
             HumanMessage(content=last_user_message),
         ]
         tool_map = {t.name: t for t in tools}
+        evidence: list[ComplaintEvidence] = []
+        pending_checks: list[str] = []
+        # 延迟赔付先查公开条款。固定查询不携带客户身份、订单号或原始消息。
+        policy = tool_map.get("complaint_policy_search")
+        if policy and collected_slots.get("compensation_topic") == "delivery_delay":
+            lookup = {
+                "type": "tool_call", "name": policy.name, "id": "initial_policy",
+                "args": {"query": "延迟发货 赔付条件 适用范围"},
+            }
+            response = await policy.ainvoke(lookup)
+            if (response.artifact or {}).get("unavailable"):
+                pending_checks.append("公开政策查询失败，需重新查询")
+            # 检索正文保持工具消息身份，不能提升为系统指令。
+            messages.append(AIMessage(content="", tool_calls=[lookup]))
+            messages.append(record_tool_result(response, evidence))
+
         reply = ParsedContent()
 
-        for _ in range(5):
-            response = await model.ainvoke(messages)
+        for step in range(5):
+            if model_turn:
+                response = await model_turn.invoke(
+                    invoke_model, after_tools=step > 0, tools=bool(tools)
+                )
+            else:
+                response = await invoke_model(get_chat_model())
             messages.append(response)
 
             # 显式拒答不应继续执行工具，也不能将提示文案计为任务完成。
@@ -131,29 +184,34 @@ class ExecutorService:
                 tool_fn = tool_map.get(tc["name"])
                 if tool_fn:
                     try:
-                        result = await tool_fn.ainvoke(tc["args"])
+                        tool_reply = await tool_fn.ainvoke({**tc, "type": "tool_call"})
+                        if (tool_reply.artifact or {}).get("unavailable"):
+                            pending_checks.append("资料查询异常，需重新查询")
+                        messages.append(record_tool_result(tool_reply, evidence))
+                        continue
                     except Exception as tool_err:
-                        result = f"工具调用失败: {str(tool_err)}"
-                else:
-                    result = f"未知工具: {tc['name']}"
-                messages.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
+                        logger.warning("客诉工具调用失败", error_type=type(tool_err).__name__)
+                pending_checks.append("工具调用失败，需重新核实")
+                messages.append(ToolMessage(content="工具不可用，请核实。", tool_call_id=tc["id"]))
         else:
-            # 达到最大轮次，提取最近一条 AIMessage 内容
-            for m in reversed(messages):
-                if isinstance(m, AIMessage) and m.content:
-                    reply = parse_content_blocks(m)
-                    break
+            # 未结束的工具循环不能把中间草稿当作最终回复或结单。
+            pending_checks.append("工具查询达到上限，尚未完成核实")
 
         final_content = reply.reply_text()
         handoff_recommended = planner_decision.assigned_agent_tag == "handoff_orchestrator_agent"
-        task_completed = bool(final_content and not reply.refused and not triage_result.missing_slots)
+        task_completed = bool(
+            final_content and not reply.refused and not triage_result.missing_slots and not pending_checks
+        )
 
         return ExecutorResult(
+            evidence=evidence,
+            pending_checks=list(dict.fromkeys(pending_checks)),
+            refused=reply.refused,
             content=final_content or "我已记录您的问题，将继续为您推进处理。",
             task_completed=task_completed,
             collected_slots=collected_slots,
             handoff_recommended=handoff_recommended,
-            handoff_reason=planner_decision.reasoning if handoff_recommended else None,
+            handoff_reason="当前问题需要人工介入" if handoff_recommended else None,
             next_hint=planner_decision.next_node_key,
         )
 
@@ -219,7 +277,7 @@ class ExecutorService:
         }.get(planner_decision.assigned_agent_tag, "客诉处理专员")
 
         slot_summary = (
-            "、".join(f"{k}={v}" for k, v in collected_slots.items())
+            "、".join(f"{k}={v}" for k, v in collected_slots.items() if k != "order_lookup")
             if collected_slots
             else "暂无"
         )
@@ -250,7 +308,9 @@ class ExecutorService:
 3. 一次说清楚，避免含糊其辞或套话
 4. 不暴露内部系统状态（如 ticket ID、agent tag 等）
 5. 回复长度控制在 2–4 句话，除非需要列举规则条文
-6. 如需转人工，清楚告知用户原因和下一步操作"""
+6. 如需转人工，清楚告知用户原因和下一步操作
+7. 对延迟发货赔付，只选本轮资料里最相关的一条原文，在答复中标注其 [S数字] 编号。
+   不得自行编造编号、金额、办理结果或承诺。资料不足时说明待核实事项。"""
 
     def _build_executor_tools(self) -> list:
         """构建 executor 角色可用的 complaint 工具列表。
@@ -292,7 +352,9 @@ class ExecutorService:
                 create_handoff_create_tool,
             ]:
                 t = factory(config)
-                if t is not None:
+                if t is not None and (
+                    config.tool_whitelist is None or t.name in config.tool_whitelist
+                ):
                     tools.append(t)
             return tools
         except Exception as e:
@@ -473,9 +535,8 @@ class ExecutorService:
 
         return ExecutorResult(
             content=content,
-            task_completed=True,
+            task_completed=False,
             collected_slots=collected_slots,
-            handoff_recommended=False,
-            handoff_reason=None,
-            next_hint="若用户继续追问，可复用当前 ticket 继续推进",
+            pending_checks=["核实订单履约情况和处理回执"],
+            next_hint="规则模板仅记录问题，等待实际处理回执",
         )

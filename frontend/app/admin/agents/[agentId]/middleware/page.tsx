@@ -1,10 +1,10 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useAgentDetail } from "@/lib/hooks/use-agents";
 import { updateAgent, type MiddlewareFlags, type PIIRule } from "@/lib/api/agents";
-import { getMiddlewareLabel, type MiddlewareFlagKey } from "@/lib/config/labels";
+import { getAgentMiddlewareKeys, getMiddlewareLabel } from "@/lib/config/labels";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PIIConfigCard } from "@/components/admin/pii";
 import {
@@ -12,9 +12,6 @@ import {
   ModelFallbackConfigCard,
   ModelCallLimitConfigCard,
   ContextEditingConfigCard,
-  type ModelRetryConfig,
-  type ModelCallLimitConfig,
-  type ContextEditingConfig,
 } from "@/components/admin/middleware";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,13 +33,6 @@ export default function MiddlewareConfigPage() {
   const [isDirty, setIsDirty] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"success" | "error" | null>(null);
 
-  // 初始化表单数据
-  useState(() => {
-    if (agent?.middleware_flags) {
-      setFormData(agent.middleware_flags);
-    }
-  });
-
   if (!agent) return null;
 
   const handleChange = <K extends keyof MiddlewareFlags>(
@@ -58,7 +48,10 @@ export default function MiddlewareConfigPage() {
     setIsSaving(true);
     setSaveStatus(null);
     try {
-      await updateAgent(agentId, { middleware_flags: formData });
+      // Agent 异步加载，表单只包含本次编辑过的字段。保留已有模型列表及其他中间件配置。
+      await updateAgent(agentId, {
+        middleware_flags: { ...agent.middleware_flags, ...formData },
+      });
       setSaveStatus("success");
       setIsDirty(false);
       refresh();
@@ -164,12 +157,17 @@ export default function MiddlewareConfigPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-base">上下文压缩</CardTitle>
+              <CardTitle>
+                <Label htmlFor="summary-enabled" className="text-base font-semibold">
+                  上下文压缩
+                </Label>
+              </CardTitle>
               <CardDescription>
                 当消息历史过长时自动摘要，保持上下文连贯性
               </CardDescription>
             </div>
             <Switch
+              id="summary-enabled"
               checked={getBoolValue("summarization_enabled")}
               onCheckedChange={(v) => handleChange("summarization_enabled", v)}
             />
@@ -177,6 +175,25 @@ export default function MiddlewareConfigPage() {
         </CardHeader>
         {getBoolValue("summarization_enabled") && (
           <CardContent className="space-y-4">
+            {/* 事实仅用于本次会话的摘要，停用上下文压缩时保留设置。 */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="summary-facts-enabled">保留关键信息</Label>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  在当前会话中保留用户明确提供的预算、订单号和偏好，标记待核实事项。
+                  <br className="hidden sm:block" />
+                  用户更正或撤回后，旧值失效。商品价格和订单处理结果需重新查询。
+                </p>
+              </div>
+              <Switch
+                id="summary-facts-enabled"
+                checked={getBoolValue("summarization_facts_enabled")}
+                onCheckedChange={(v) => handleChange("summarization_facts_enabled", v)}
+              />
+            </div>
+
+            <Separator />
+
             <div className="space-y-2">
               <Label className="text-sm font-medium">触发条件</Label>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -404,16 +421,19 @@ export default function MiddlewareConfigPage() {
           <CardDescription>常用中间件的开关配置</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {(["todo_enabled", "tool_retry_enabled", "tool_limit_enabled", "memory_enabled"] as MiddlewareFlagKey[]).map((key, index, arr) => {
+          {getAgentMiddlewareKeys(agent, [
+            "todo_enabled", "tool_retry_enabled", "tool_limit_enabled", "memory_enabled",
+          ]).map((key, index, arr) => {
             const info = getMiddlewareLabel(key);
             return (
               <div key={key}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-4">
                   <div>
-                    <Label>{info.label}</Label>
+                    <Label htmlFor={key}>{info.label}</Label>
                     <p className="text-xs text-zinc-500">{info.desc}</p>
                   </div>
                   <Switch
+                    id={key}
                     checked={getBoolValue(key)}
                     onCheckedChange={(v) => handleChange(key, v)}
                   />

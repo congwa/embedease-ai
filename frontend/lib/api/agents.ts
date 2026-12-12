@@ -28,6 +28,7 @@ export interface GreetingConfig {
 export interface MiddlewareFlags {
   // 基础开关
   todo_enabled?: boolean | null;
+  product_tool_search_enabled?: boolean | null;
   tool_retry_enabled?: boolean | null;
   tool_limit_enabled?: boolean | null;
   memory_enabled?: boolean | null;
@@ -40,6 +41,7 @@ export interface MiddlewareFlags {
 
   // 上下文压缩配置
   summarization_enabled?: boolean | null;
+  summarization_facts_enabled?: boolean | null;
   summarization_trigger_messages?: number | null;
   summarization_trigger_tokens?: number | null;
   summarization_keep_strategy?: "messages" | "tokens" | null;
@@ -133,6 +135,7 @@ export interface Agent {
   name: string;
   description: string | null;
   type: "product" | "faq" | "kb" | "custom";
+  role_tag?: string | null;
   system_prompt: string;
   middleware_flags: MiddlewareFlags | null;
   tool_policy: Record<string, unknown> | null;

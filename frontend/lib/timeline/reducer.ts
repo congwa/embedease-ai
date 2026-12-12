@@ -10,6 +10,8 @@ import {
   composeReducers as sdkComposeReducers,
   type CustomReducer as SDKCustomReducer,
 } from "@embedease/chat-sdk";
+import { getComplaintIssueLabel } from "@/lib/config/complaint-ticket-flow";
+import { parseCitations } from "@/lib/chat-citations";
 import type { ChatEvent } from "@/types/chat";
 import type {
   TimelineState,
@@ -164,7 +166,7 @@ function buildComplaintLabel(event: ChatEvent): { label: string; description?: s
 
   switch (event.type) {
     case "complaint.ticket.created":
-      return { label: "已创建问题单", description: payload.ticket?.primary_issue_tag || "系统已开始围绕当前问题单推进处理" };
+      return { label: "已创建问题单", description: payload.ticket?.primary_issue_tag ? getComplaintIssueLabel(payload.ticket.primary_issue_tag) : undefined };
     case "complaint.ticket.merged":
       return { label: "已归并到当前问题单", description: "您刚才的补充会继续挂到同一问题单处理" };
     case "complaint.secondary_issue.detected":
@@ -180,9 +182,9 @@ function buildComplaintLabel(event: ChatEvent): { label: string; description?: s
     case "complaint.review.passed":
       return { label: "审查通过", description: typeof payload.score === "number" ? `质量分 ${payload.score}` : "当前回复已允许对外发送" };
     case "complaint.review.rejected":
-      return { label: "审查未通过", description: payload.reasons?.[0] || "系统已要求返工或升级处理" };
+      return { label: "还需要核实", description: "暂时无法确认处理结果。" };
     case "complaint.handoff_requested":
-      return { label: "已请求人工接手", description: payload.handoff_reason || payload.message || "客服接手时会直接看到当前问题摘要" };
+      return { label: "已请求人工接手", description: "客服会根据交接内容继续跟进，请稍候。" };
     case "complaint.blocked":
       return { label: "当前处理被阻塞", description: payload.reasons?.[0] || "系统已记录阻塞原因" };
     default:
@@ -205,7 +207,15 @@ function handleComplaintEvent(
   const stateWithoutWaiting = turnId ? removeWaitingItem(state, turnId) : state;
 
   if (event.type === "complaint.ticket.updated") {
-    return stateWithoutWaiting;
+    // 回复通过审查不代表工单已解决，以同轮的工单状态为准。
+    const status = (event.payload as { ticket?: { status?: string } }).ticket?.status;
+    const review = stateWithoutWaiting.timeline.findLast((item) =>
+      item.type === "complaint.event" && item.turnId === turnId && item.eventType === "review_passed"
+    );
+    if (!review || !status) return stateWithoutWaiting;
+    return updateItemById(stateWithoutWaiting, review.id, (item) =>
+      item.type === "complaint.event" ? { ...item, ticketStatus: status } : item
+    );
   }
 
   const payload = event.payload as {
@@ -217,7 +227,7 @@ function handleComplaintEvent(
 
   const item: ComplaintEventItem = {
     type: "complaint.event",
-    id: `complaint:${event.seq || crypto.randomUUID()}`,
+    id: `complaint:${turnId}:${event.seq || crypto.randomUUID()}`,
     turnId,
     eventType,
     label,
@@ -230,6 +240,22 @@ function handleComplaintEvent(
   return insertItem(stateWithoutWaiting, item);
 }
 
+
+/** 引用在 llm.call.end 之后到达，只替换本轮最后一次回答的来源。 */
+function applyCitations(state: TimelineState, event: ChatEvent, turnId: string): TimelineState {
+  if (event.message_id && event.message_id !== turnId) return state;
+  if (event.type !== "assistant.citations" && event.type !== "assistant.final") return state;
+  const sources = event.type === "assistant.citations" ? event.payload.items : event.payload.citations;
+  if (!Array.isArray(sources)) return state;
+  const answer = state.timeline.findLast(
+    (item) => item.type === "llm.call.cluster" && item.turnId === turnId
+  );
+  if (!answer) return state;
+  const citations = parseCitations(sources);
+  return updateItemById(state, answer.id, (item) =>
+    item.type === "llm.call.cluster" ? { ...item, citations } : item
+  );
+}
 
 // ==================== 业务扩展：assistant.final 推理转内容修复 ====================
 
@@ -353,9 +379,13 @@ const businessReducer: SDKCustomReducer = (state, event) => {
     return handleComplaintEvent(localState, chatEvent, turnId, now) as unknown as ReturnType<SDKCustomReducer>;
   }
 
-  // assistant.final 覆盖 SDK 行为（需要 turnId）
-  if (chatEvent.type === "assistant.final" && turnId) {
-    return handleAssistantFinal(localState, chatEvent, turnId, now) as unknown as ReturnType<SDKCustomReducer>;
+  // 独立事件和最终消息可能携带同一组引用，后到的快照覆盖前一份。
+  if (turnId && (chatEvent.type === "assistant.citations" || chatEvent.type === "assistant.final")) {
+    const attributed = applyCitations(localState, chatEvent, turnId);
+    const result = chatEvent.type === "assistant.final"
+      ? handleAssistantFinal(attributed, chatEvent, turnId, now)
+      : attributed;
+    return result as unknown as ReturnType<SDKCustomReducer>;
   }
 
   // 其他事件不处理，交给 SDK 内置 reducer

@@ -75,7 +75,7 @@ def _get_user_id_from_request(request: ModelRequest) -> str | None:
 def _get_last_user_message(request: ModelRequest) -> str | None:
     """获取最后一条用户消息"""
     for msg in reversed(request.messages):
-        if isinstance(msg, HumanMessage):
+        if isinstance(msg, HumanMessage) and msg.additional_kwargs.get("lc_source") != "summarization":
             content = getattr(msg, "content", None)
             return content if isinstance(content, str) else None
     return None
@@ -292,7 +292,8 @@ class MemoryOrchestrationMiddleware(AgentMiddleware):
             # 构建对话上下文
             conversation = []
             for msg in messages:
-                if isinstance(msg, HumanMessage):
+                # 摘要仅限当前线程，不能作为用户原话再次提取到跨会话长期记忆。
+                if isinstance(msg, HumanMessage) and msg.additional_kwargs.get("lc_source") != "summarization":
                     content = getattr(msg, "content", None)
                     if content:
                         conversation.append({"role": "user", "content": str(content)})

@@ -1,79 +1,61 @@
-"""客诉 FAQ 搜索工具
+"""按 Agent 筛选已启用的客诉 FAQ，不从问答推断政策原文。"""
 
-为客诉场景的 executor 角色提供 FAQ 问答检索能力。
-与通用 FAQ 工具的区别：聚焦于客诉相关问答（退款政策、时效承诺、赔偿标准等），
-按 knowledge_scope 限定检索范围。
-"""
+from langchain_core.tools import BaseTool, tool
+from sqlalchemy import select
 
-from typing import TYPE_CHECKING, Any, Callable
-
-from langchain_core.tools import tool
-
+from app.core.database import get_db_context
 from app.core.logging import get_logger
-
-if TYPE_CHECKING:
-    from app.schemas.agent import AgentConfig
+from app.models.agent import FAQEntry
+from app.schemas.agent import AgentConfig
+from app.services.agent.tools.complaint.sources import allowed
+from app.services.knowledge.faq_retriever import FAQRetriever
 
 logger = get_logger("tools.complaint.faq_search")
 
 
-def create_complaint_faq_search_tool(config: "AgentConfig") -> Callable[..., Any] | None:
-    """创建客诉 FAQ 搜索工具
+def create_complaint_faq_search_tool(config: AgentConfig) -> BaseTool | None:
+    """FAQ 使用独立的 Agent 过滤条件，不能借用公开政策集合。"""
+    if not allowed(config, "faq", "complaint_faq_search"):
+        return None
+    source = config.knowledge_config
+    faq = source if source and config.knowledge_scope == "complaint_faq" else None
 
-    Args:
-        config: Agent 配置（knowledge_config 或 knowledge_scope 指定检索范围）
-
-    Returns:
-        工具函数，或 None（无知识源配置时降级为文本提示）
-    """
-    knowledge_config = config.knowledge_config
-    knowledge_scope = config.knowledge_scope or "complaint_faq"
-
-    top_k = knowledge_config.top_k if knowledge_config else 5
-    collection_name = (
-        knowledge_config.collection_name if knowledge_config else "faq_entries"
-    )
-    agent_id = config.agent_id
-
-    @tool
-    async def complaint_faq_search(query: str) -> str:
-        """搜索客诉 FAQ 知识库，获取退款政策、时效承诺、赔偿标准等相关答案
-
-        Args:
-            query: 用户问题或关键词，如"延迟发货赔偿标准""退款到账时间"
-
-        Returns:
-            相关 FAQ 条目的格式化结果
-        """
-        from app.services.knowledge.faq_retriever import FAQRetriever
-
+    @tool(response_format="content_and_artifact")
+    async def complaint_faq_search(query: str) -> tuple[str, dict]:
+        """搜索当前客服的常见问答。FAQ 不可用作赔付依据。"""
         try:
-            retriever = FAQRetriever(
-                agent_id=agent_id,
-                collection_name=collection_name,
-                top_k=top_k,
-            )
-            results = await retriever.search(query)
-
-            if not results:
-                return (
-                    f'在客诉 FAQ 中未找到与"{query}"相关的条目。'
-                    "请基于已知规则尽量回答，或说明需要进一步核实。"
+            hits = await FAQRetriever(
+                agent_id=config.agent_id,
+                collection_name=faq.collection_name if faq else None,
+                top_k=min(faq.top_k, 5) if faq else 5,
+                similarity_threshold=faq.similarity_threshold if faq else None,
+            ).search(query)
+        except Exception as exc:
+            logger.warning("客诉 FAQ 查询失败", error_type=type(exc).__name__)
+            return "FAQ 暂不可用，请进一步核实。", {"unavailable": True}
+        # 向量索引可能晚于停用、修订或删除。只采用当前 Agent 的有效 SQL 条目。
+        identifiers = list(dict.fromkeys(hit["id"] for hit in hits if hit.get("id")))
+        async with get_db_context() as db:
+            entries = await db.scalars(
+                select(FAQEntry).where(
+                    FAQEntry.id.in_(identifiers),
+                    FAQEntry.agent_id == config.agent_id,
+                    FAQEntry.enabled.is_(True),
                 )
-
-            output_parts = [f'找到 {len(results)} 条相关客诉 FAQ（知识范围：{knowledge_scope}）：\n']
-            for i, item in enumerate(results, 1):
-                output_parts.append(f"### FAQ {i}")
-                output_parts.append(f"**问题**：{item['question']}")
-                output_parts.append(f"**答案**：{item['answer']}")
-                if item.get("category"):
-                    output_parts.append(f"**分类**：{item['category']}")
-                output_parts.append("")
-
-            return "\n".join(output_parts)
-
-        except Exception as e:
-            logger.error("客诉 FAQ 搜索失败", error=str(e), query=query, scope=knowledge_scope)
-            return f"FAQ 搜索出错：{str(e)}。请基于已知规则继续处理。"
+            )
+            current = {entry.id: entry for entry in entries}
+        rows = [
+            {
+                "kind": "faq",
+                "source_id": config.agent_id,
+                "title": current[key].question[:300],
+                "excerpt": current[key].answer[:240],
+            }
+            for key in identifiers
+            if key in current
+        ]
+        if not rows:
+            return "未找到匹配的 FAQ，请补充信息或转人工核实。", {}
+        return "\n".join(f"{r['title']}：{r['excerpt']}" for r in rows), {"sources": rows}
 
     return complaint_faq_search

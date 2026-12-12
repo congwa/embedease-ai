@@ -14,6 +14,7 @@ from langgraph_agent_kit import ChatContext
 
 from app.core.llm import get_chat_model
 from app.core.logging import get_logger
+from app.core.model_fallback import build_chat_models
 from app.schemas.agent import AgentConfig
 from app.services.agent.middleware.registry import build_middlewares_for_agent
 from app.services.agent.tools.registry import get_tools_for_agent
@@ -103,17 +104,11 @@ async def _build_single_agent(
 ) -> CompiledStateGraph:
     """构建单个 Agent 实例（内部函数）"""
     # 1. 获取 LLM（优先使用数据库配置）
+    llm_config = None
     if session:
         from app.services.system_config import get_effective_llm_config
         llm_config = await get_effective_llm_config(session)
-        model = get_chat_model(
-            model=llm_config.chat_model,
-            provider=llm_config.provider,
-            api_key=llm_config.api_key,
-            base_url=llm_config.base_url,
-        )
-    else:
-        model = get_chat_model()
+    model, alternate = build_chat_models(config, llm_config)
 
     # 2. 获取系统提示词
     system_prompt = config.system_prompt
@@ -122,7 +117,25 @@ async def _build_single_agent(
     tools = get_tools_for_agent(config)
 
     # 4. 构建中间件链
-    middlewares = build_middlewares_for_agent(config, model)
+    middlewares = build_middlewares_for_agent(config, model, alternate=alternate)
+
+    # 仅在已授权的普通导购工具中延迟加载。搜索不得重新扫描全量目录或注入角色工具。
+    search_enabled = False
+    if (
+        config.type == "product"
+        and not config.role_tag
+        and config.middleware_flags
+        and config.middleware_flags.product_tool_search_enabled
+    ):
+        from app.services.agent.middleware.product_tool_search import (
+            DEFERRED_PRODUCT_TOOLS,
+            ProductToolSearchMiddleware,
+        )
+
+        deferred = DEFERRED_PRODUCT_TOOLS.intersection(tool.name for tool in tools)
+        if deferred:
+            middlewares.append(ProductToolSearchMiddleware(deferred))
+            search_enabled = True
 
     # 5. 确定结构化输出格式
     response_format = None
@@ -160,6 +173,9 @@ async def _build_single_agent(
         return agent
 
     except TypeError:
+        if search_enabled:
+            # 不能通过兼容分支跳过工具执行前的权限校验。
+            raise
         # 兼容较老版本：不支持某些参数时回退
         agent = create_agent(
             model=model,

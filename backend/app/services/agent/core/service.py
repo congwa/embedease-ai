@@ -27,7 +27,6 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import get_db_context
-from app.core.llm import get_chat_model
 from app.core.logging import get_logger
 from app.models.agent import Agent
 from app.schemas.agent import AgentConfig
@@ -275,15 +274,12 @@ class AgentService:
         try:
             # 获取 Agent
             agent = await self.get_agent(agent_id=agent_id)
-
-            # 获取模型实例
-            get_chat_model()
         except Exception as e:
             # Agent 构建失败，通知前端
             error_msg = "智能助手初始化失败，可能是依赖服务（如 Qdrant）不可用，请稍后再试"
             logger.error(
                 "Agent 构建失败",
-                error=str(e),
+                error_type=type(e).__name__,
                 agent_id=agent_id,
                 conversation_id=conversation_id,
             )
@@ -292,7 +288,6 @@ class AgentService:
                     StreamEventType.ERROR.value,
                     {
                         "message": error_msg,
-                        "detail": str(e),
                         "code": "agent_init_failed",
                     },
                 )
@@ -305,6 +300,7 @@ class AgentService:
         # 每次调用只使用本轮来源，避免复用上下文导致历史来源混入。
         context.rag_sources.clear()
         context.rag_context_chars = 0
+        context.model_deadline = None
         handler = BusinessResponseHandler(
             emitter=emitter,
             conversation_id=conversation_id,
@@ -339,9 +335,12 @@ class AgentService:
                 logger.warning("发送最终 todos 失败", error=str(e))
 
         except Exception as e:
-            logger.exception("chat_emit 失败", error=str(e), conversation_id=conversation_id)
+            logger.error("chat_emit 失败", error_type=type(e).__name__, conversation_id=conversation_id)
+            # 保留已经发送的分片，避免把供应商错误或未完成的答复写成 assistant.final。
+            reason = "回复中断。" if handler.content_events else "暂时无法完成回复。"
+            message = reason + "如涉及订单操作，请先核对处理状态或联系人工客服。其他问题可稍后重试。"
             try:
-                await emitter.aemit(StreamEventType.ERROR.value, {"message": str(e)})
+                await emitter.aemit(StreamEventType.ERROR.value, {"message": message})
             except Exception:
                 pass
         finally:
@@ -367,7 +366,8 @@ class AgentService:
             history = []
 
             for msg in messages:
-                if isinstance(msg, HumanMessage):
+                # 压缩节点生成的内部摘要不是访客发送的聊天记录。
+                if isinstance(msg, HumanMessage) and msg.additional_kwargs.get("lc_source") != "summarization":
                     history.append({"role": "user", "content": msg.content})
                 elif isinstance(msg, AIMessage):
                     history.append({"role": "assistant", "content": msg.content})

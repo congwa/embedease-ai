@@ -7,6 +7,25 @@
 
 export type ComplaintFlowTone = "neutral" | "info" | "success" | "warning" | "danger";
 
+const ISSUE_LABELS = new Map([
+  ["delivery_delay", "发货或配送延迟"],
+  ["refund_request", "退款或赔付"],
+  ["return_exchange", "退换货"],
+  ["damaged_item", "商品破损"],
+  ["wrong_item", "商品错发"],
+  ["payment_issue", "支付问题"],
+  ["invoice_issue", "发票问题"],
+  ["service_attitude", "服务态度"],
+  ["manual_request", "申请人工客服"],
+  ["general_complaint", "其他客诉"],
+  ["secondary_issue", "附带诉求"],
+]);
+
+/** 工作台和历史记录共用问题标签，自定义标签按原文展示。 */
+export function getComplaintIssueLabel(value?: string | null): string {
+  return value ? ISSUE_LABELS.get(value) ?? value : "待识别问题";
+}
+
 const TICKET_STATUS_LABELS: Record<string, string> = {
   new: "新建",
   triaged: "已分诊",

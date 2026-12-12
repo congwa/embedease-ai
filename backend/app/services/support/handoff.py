@@ -13,6 +13,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.models.complaint_approval import OPEN, ComplaintApproval
 from app.models.conversation import Conversation, ConversationMode, HandoffState
 from app.models.message import Message
 from app.services.support.notification.dispatcher import notification_dispatcher
@@ -53,6 +54,17 @@ class HandoffService:
         """检查会话是否处于人工客服模式"""
         state = await self.get_handoff_state(conversation_id)
         return state == HandoffState.HUMAN.value
+
+    async def _cancel_open_approvals(self, conversation_id: str) -> None:
+        """和接管状态一起落库，避免恢复 AI 后旧审批再次生效。"""
+        await self.session.execute(
+            update(ComplaintApproval)
+            .where(
+                ComplaintApproval.conversation_id == conversation_id,
+                ComplaintApproval.status.in_(OPEN),
+            )
+            .values(status="cancelled", lease_id=None, lease_until=None)
+        )
 
     async def request_handoff(
         self,
@@ -100,6 +112,7 @@ class HandoffService:
             )
         )
         await self.session.execute(stmt)
+        await self._cancel_open_approvals(conversation_id)
         await self.session.commit()
 
         logger.info(
@@ -159,6 +172,7 @@ class HandoffService:
             )
         )
         await self.session.execute(stmt)
+        await self._cancel_open_approvals(conversation_id)
         await self.session.commit()
 
         logger.info(

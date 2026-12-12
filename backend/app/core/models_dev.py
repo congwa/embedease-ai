@@ -39,6 +39,7 @@ logger = get_logger("models_dev")
 # 模块级缓存
 _cached_profiles: dict[str, dict[str, Any]] | None = None
 _cache_timestamp: float = 0.0
+_cache_source: tuple[str, str] | None = None
 
 
 def _convert_model_data_to_profile(model_data: dict[str, Any]) -> dict[str, Any]:
@@ -153,7 +154,7 @@ def fetch_models_dev_profiles(
         logger.warning("models.dev provider 下无 models 字段", provider_id=provider_id)
         return {}
 
-    # 转换为 profiles，以 model.name 为 key（小写）
+    # 与选择器使用同一模型 ID，旧配置保留显示名作为别名。
     profiles: dict[str, dict[str, Any]] = {}
     for model_id, model_data in models.items():
         if not isinstance(model_data, dict):
@@ -163,8 +164,10 @@ def fetch_models_dev_profiles(
             continue
 
         profile = _convert_model_data_to_profile(model_data)
-        # 用 name 字段作为 key，并转小写（与 LLM_CHAT_MODEL 匹配时统一小写）
         profiles[model_name.strip().lower()] = profile
+        identifier = model_data.get("id") or model_id
+        if isinstance(identifier, str):
+            profiles[identifier.strip().lower()] = profile
 
     logger.info(
         "models.dev 配置拉取成功",
@@ -199,7 +202,7 @@ def get_model_profile(
     Returns:
         dict: 最终合并后的 profile，可能为空 dict
     """
-    global _cached_profiles, _cache_timestamp
+    global _cached_profiles, _cache_timestamp, _cache_source
 
     model_key = model_name.strip().lower()
     env_profiles = env_profiles or {}
@@ -208,6 +211,7 @@ def get_model_profile(
     now = time.time()
     if (
         _cached_profiles is not None
+        and _cache_source == (api_url, provider_id)
         and cache_ttl_seconds > 0
         and (now - _cache_timestamp) < cache_ttl_seconds
     ):
@@ -220,6 +224,7 @@ def get_model_profile(
             timeout_seconds=timeout_seconds,
         )
         _cache_timestamp = now
+        _cache_source = (api_url, provider_id)
 
     # 从 models.dev 获取基础 profile
     base_profile = (_cached_profiles or {}).get(model_key, {})

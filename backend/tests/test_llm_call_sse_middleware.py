@@ -101,4 +101,4 @@ async def test_sse_middleware_emits_end_on_error() -> None:
     assert len(emitter.events) == 2
     assert emitter.events[0]["type"] == "llm.call.start"
     assert emitter.events[1]["type"] == "llm.call.end"
-    assert emitter.events[1]["payload"].get("error") == "boom"
+    assert emitter.events[1]["payload"].get("error") == "RuntimeError"

@@ -34,6 +34,7 @@ TICKET_TRANSITIONS: dict[str, set[str]] = {
         ComplaintStatus.BLOCKED.value,
     },
     ComplaintStatus.IN_PROGRESS.value: {
+        ComplaintStatus.TRIAGED.value,  # 同一问题单补充订单号后重新判断信息缺口
         ComplaintStatus.PENDING_REVIEW.value,
         ComplaintStatus.RESOLVED.value,
         ComplaintStatus.HANDOFF_PENDING.value,
@@ -47,6 +48,7 @@ TICKET_TRANSITIONS: dict[str, set[str]] = {
         ComplaintStatus.BLOCKED.value,
     },
     ComplaintStatus.REWORK_REQUIRED.value: {
+        ComplaintStatus.TRIAGED.value,  # 同一问题单补充订单号后重新判断信息缺口
         ComplaintStatus.PLANNED.value,
         ComplaintStatus.HANDOFF_PENDING.value,
         ComplaintStatus.BLOCKED.value,

@@ -42,6 +42,13 @@ class WSConnection:
         if not self.is_alive:
             return False
         try:
+            # 状态广播与重连共用同一入口。任务草稿、交接记录只提供给客服连接。
+            if self.role == WSRole.USER and isinstance(message.get("payload"), dict):
+                payload = message["payload"]
+                private_fields = {"handoff_summary": None, "recent_tasks": [], "review_summary": None}
+                if private_fields.keys() & payload.keys():
+                    public = {k: private_fields.get(k, v) for k, v in payload.items()}
+                    message = {**message, "payload": public}
             await self.websocket.send_json(message)
             return True
         except Exception as e:

@@ -91,9 +91,8 @@ async def test_chat_emit_streams_tool_arguments_and_restores_checkpoint(tmp_path
             streaming=True,
         )
         with (
-            patch("app.services.agent.core.factory.get_chat_model", return_value=model),
+            patch("app.core.llm.get_chat_model", return_value=model),
             patch("app.services.agent.core.factory.get_tools_for_agent", return_value=[lookup]),
-            patch("app.services.agent.core.service.get_chat_model", return_value=model),
         ):
             async with AsyncSqliteSaver.from_conn_string(db) as saver:
                 agent = await build_agent(config, saver)

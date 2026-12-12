@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -105,7 +106,7 @@ class SSEMiddleware(AgentMiddleware):
                     },
                 )
             return response
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             elapsed_ms = int((time.time() - start_time) * 1000)
             if emitter:
                 logger.debug(
@@ -121,7 +122,7 @@ class SSEMiddleware(AgentMiddleware):
                     {
                         "llm_call_id": llm_call_id,
                         "elapsed_ms": elapsed_ms,
-                        "error": str(exc),
+                        "error": type(exc).__name__,
                     },
                 )
             raise

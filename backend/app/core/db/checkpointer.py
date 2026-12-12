@@ -5,6 +5,7 @@
 
 import asyncio
 from abc import ABC, abstractmethod
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 import aiosqlite
@@ -21,6 +22,7 @@ logger = get_logger("db.checkpointer")
 
 
 # ========== Checkpointer Provider 抽象层 ==========
+
 
 class CheckpointProvider(ABC):
     """Checkpointer 提供者抽象基类"""
@@ -41,7 +43,7 @@ class CheckpointProvider(ABC):
 
 class SQLiteCheckpointProvider(CheckpointProvider):
     """SQLite Checkpointer 提供者
-    
+
     防死锁优化：
     - WAL 模式：允许读写并发
     - synchronous=NORMAL：在 WAL 模式下安全且高性能
@@ -59,7 +61,7 @@ class SQLiteCheckpointProvider(CheckpointProvider):
         return "sqlite"
 
     async def get_checkpointer(self) -> BaseCheckpointSaver:
-        """ 获取 Checkpointer 实例（延迟初始化）"""
+        """获取 Checkpointer 实例（延迟初始化）"""
         async with self._lock:
             if self._checkpointer is not None:
                 return self._checkpointer
@@ -67,39 +69,31 @@ class SQLiteCheckpointProvider(CheckpointProvider):
             from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
             settings.ensure_data_dir()
-            self._conn = await aiosqlite.connect(
-                self._db_path,
-                isolation_level=None,
-            )
+            conn = await aiosqlite.connect(self._db_path, isolation_level=None)
+            try:
+                await conn.execute("PRAGMA busy_timeout=30000")
+                await conn.execute("PRAGMA journal_mode=WAL")
+                await conn.execute("PRAGMA synchronous=NORMAL")
+                saver = AsyncSqliteSaver(conn)
+                await saver.setup()
+            except BaseException:
+                # 初始化中断（包括请求取消）时释放连接，下一次请求重新执行建表。
+                with suppress(Exception):
+                    await conn.close()
+                raise
 
-            # 设置 PRAGMA 优化
-            await self._conn.execute("PRAGMA journal_mode=WAL")
-            await self._conn.execute("PRAGMA synchronous=NORMAL")
-            await self._conn.execute("PRAGMA busy_timeout=30000")
-
-            # 添加 is_alive 方法（兼容性）
-            if not hasattr(self._conn, "is_alive"):
-                import types
-
-                def is_alive(conn) -> bool:  # noqa: ARG001
-                    return True
-
-                self._conn.is_alive = types.MethodType(is_alive, self._conn)
-
-            self._checkpointer = AsyncSqliteSaver(self._conn)
-            await self._checkpointer.setup()
+            self._conn, self._checkpointer = conn, saver
             logger.info("SQLite Checkpointer 初始化完成（WAL 模式）")
-            return self._checkpointer
+            return saver
 
     async def close(self) -> None:
         """关闭连接"""
-        if self._conn:
-            try:
-                await self._conn.close()
-            except Exception:
-                pass
-            self._conn = None
-        self._checkpointer = None
+        async with self._lock:
+            conn = self._conn
+            self._conn = self._checkpointer = None
+            if conn:
+                with suppress(Exception):
+                    await conn.close()
         logger.info("SQLite Checkpointer 连接已关闭")
 
 
@@ -124,30 +118,39 @@ class PostgresCheckpointProvider(CheckpointProvider):
                 return self._checkpointer
 
             from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+            from psycopg.rows import dict_row
             from psycopg_pool import AsyncConnectionPool
 
-            self._pool = AsyncConnectionPool(
+            pool = AsyncConnectionPool(
                 conninfo=self._conn_string,
                 min_size=1,
                 max_size=self._pool_size,
                 open=False,
+                # LangGraph 迁移含 CREATE INDEX CONCURRENTLY，必须在事务块外执行。
+                kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
             )
-            await self._pool.open()
+            try:
+                await pool.open()
+                saver = AsyncPostgresSaver(pool)
+                await saver.setup()
+            except BaseException:
+                # 启动失败不能缓存未完成迁移的实例，也不能留下后台连接池。
+                with suppress(Exception):
+                    await pool.close()
+                raise
 
-            self._checkpointer = AsyncPostgresSaver(self._pool)
-            await self._checkpointer.setup()
+            self._pool, self._checkpointer = pool, saver
             logger.info("PostgreSQL Checkpointer 初始化完成")
-            return self._checkpointer
+            return saver
 
     async def close(self) -> None:
         """关闭连接"""
-        if self._pool:
-            try:
-                await self._pool.close()
-            except Exception:
-                pass
-            self._pool = None
-        self._checkpointer = None
+        async with self._lock:
+            pool = self._pool
+            self._pool = self._checkpointer = None
+            if pool:
+                with suppress(Exception):
+                    await pool.close()
         logger.info("PostgreSQL Checkpointer 连接已关闭")
 
 
@@ -157,7 +160,7 @@ _checkpoint_provider: CheckpointProvider | None = None
 
 def get_checkpoint_provider() -> CheckpointProvider:
     """获取 Checkpoint Provider（单例）
-    
+
     根据 DATABASE_BACKEND 配置自动选择 SQLite 或 PostgreSQL
     """
     global _checkpoint_provider
