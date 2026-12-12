@@ -85,8 +85,9 @@ export function ApiConfigStep({
   const [llmTestStatus, setLlmTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [embeddingTestStatus, setEmbeddingTestStatus] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [providers, setProviders] = useState<LLMProvider[]>([]);
-  const [models, setModels] = useState<LLMModel[]>([]);
-  const [isLoadingModels, setIsLoadingModels] = useState(false);
+  const [catalog, setCatalog] = useState<{ provider: string; items: LLMModel[] } | null>(null);
+  const models = catalog?.provider === provider ? catalog.items : [];
+  const isLoadingModels = !!provider && provider !== "custom" && catalog?.provider !== provider;
   const [manualInput, setManualInput] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
 
@@ -95,29 +96,33 @@ export function ApiConfigStep({
     getProviders().then(setProviders).catch(console.error);
   }, []);
 
-  // 当 provider 变化时加载 models
+  // 只允许当前提供商的请求更新模型目录。请求失败后仍可手动填写模型。
   useEffect(() => {
-    if (!provider || provider === "custom") {
-      setModels([]);
-      return;
-    }
-
-    setIsLoadingModels(true);
+    if (!provider || provider === "custom") return;
+    let active = true;
     getProviderModels(provider)
-      .then((data) => {
-        setModels(data);
-        // 如果当前 model 不在列表中，选择第一个
-        if (data.length > 0 && !data.find((m) => m.id === model)) {
-          onModelChange(data[0].id);
-        }
+      .then((items) => {
+        if (active) setCatalog({ provider, items });
       })
-      .catch(console.error)
-      .finally(() => setIsLoadingModels(false));
+      .catch((error) => {
+        if (!active) return;
+        console.error(error);
+        setCatalog({ provider, items: [] });
+      });
+    return () => { active = false; };
   }, [provider]);
+
+  // 仅为空白选择填写默认值，保留加载期间手动指定的模型。
+  const defaultModel = models[0]?.id;
+  useEffect(() => {
+    if (!model && !manualInput && defaultModel) onModelChange(defaultModel);
+  }, [defaultModel, manualInput, model, onModelChange]);
 
   const currentProvider = providers.find((p) => p.id === provider);
 
   const handleProviderChange = (newProvider: string) => {
+    if (newProvider === provider) return;
+    setCatalog(null);
     onProviderChange(newProvider);
     const providerConfig = providers.find((p) => p.id === newProvider);
     if (providerConfig?.base_url) {

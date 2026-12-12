@@ -82,6 +82,8 @@ export class WebSocketManager {
   private config: Required<WebSocketConfig>;
   private state: ConnectionState = "disconnected";
 
+  // 网络中断保留连接意图，显式断开后等待调用方再次 connect。
+  private shouldConnect = false;
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -137,14 +139,15 @@ export class WebSocketManager {
     return this.state === "connected" && this.ws?.readyState === WebSocket.OPEN;
   }
 
+  /** 主动建立连接，允许在退避等待期间立即重试。 */
   connect(): void {
-    if (this.state === "connecting" || this.state === "connected") {
-      return;
-    }
+    this.shouldConnect = true;
     this.doConnect();
   }
 
+  /** 主动退出后，网络恢复事件不能自行重建连接。 */
   disconnect(): void {
+    this.shouldConnect = false;
     this.cleanup();
     this.setState("disconnected");
   }
@@ -205,8 +208,13 @@ export class WebSocketManager {
     }
   }
 
+  /** 网络恢复、定时重试、手动连接共用入口，前一个重试不会覆盖新连接。 */
   private doConnect(): void {
+    if (!this.shouldConnect || this.state === "connecting" || this.state === "connected") return;
+    this.cancelReconnect();
     this.setState("connecting");
+    // 状态订阅者可能在收到通知时立即退出会话或改为另一条连接。
+    if (!this.shouldConnect || this.ws) return;
 
     try {
       const url = `${this.config.baseUrl}${this.config.endpoint}?token=${encodeURIComponent(this.config.token)}`;
@@ -216,7 +224,7 @@ export class WebSocketManager {
       this.ws.onmessage = this.handleMessage;
       this.ws.onclose = this.handleClose;
       this.ws.onerror = this.handleError;
-    } catch (e) {
+    } catch {
       this.setState("disconnected");
       this.scheduleReconnect();
     }
@@ -224,6 +232,7 @@ export class WebSocketManager {
 
   private handleOpen = (): void => {
     this.setState("connected");
+    if (!this.isConnected()) return;
     this.reconnectAttempts = 0;
     this.lastPongAt = Date.now();
     this.startPing();
@@ -291,6 +300,14 @@ export class WebSocketManager {
     this.setState("disconnected");
   };
 
+  /** 无论提前恢复还是关闭会话，都要取消旧的退避计时。 */
+  private cancelReconnect(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
   private cleanup(): void {
     if (this.pingTimer) {
       clearInterval(this.pingTimer);
@@ -300,10 +317,7 @@ export class WebSocketManager {
       clearTimeout(this.pongTimer);
       this.pongTimer = null;
     }
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
+    this.cancelReconnect();
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -335,13 +349,13 @@ export class WebSocketManager {
     }, this.config.pingInterval);
   }
 
+  /** 先登记定时器，再通知订阅者，确保同步触发的断开也能取消这次重试。 */
   private scheduleReconnect(): void {
+    if (!this.shouldConnect) return;
     if (this.reconnectAttempts >= this.config.maxReconnectAttempts) {
       this.setState("disconnected");
       return;
     }
-
-    this.setState("reconnecting");
 
     const delay = Math.min(
       this.config.initialReconnectDelay * Math.pow(2, this.reconnectAttempts),
@@ -349,9 +363,11 @@ export class WebSocketManager {
     );
 
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       this.reconnectAttempts++;
       this.doConnect();
     }, delay);
+    this.setState("reconnecting");
   }
 
   private doSend(message: WSMessage): void {

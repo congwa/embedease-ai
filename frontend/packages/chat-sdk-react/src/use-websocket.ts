@@ -4,7 +4,7 @@
  * WebSocket 连接管理 Hook
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createUserWebSocketManager,
   createAgentWebSocketManager,
@@ -85,111 +85,80 @@ export function useWebSocket(options: UseWebSocketOptions): UseWebSocketReturn {
     onError,
   } = options;
 
-  const managerRef = useRef<WebSocketManager | null>(null);
-  const [connectionState, setConnectionState] =
-    useState<ConnectionState>("disconnected");
-  const [connectionId, setConnectionId] = useState<string | null>(null);
+  // 登录身份、会话或开关变化时，在新连接建立前不能显示上一条连接的 ID。
+  const target = useMemo(
+    () => enabled && conversationId && userId
+      ? { baseUrl, conversationId, userId, role }
+      : null,
+    [baseUrl, conversationId, userId, enabled, role]
+  );
+  type Target = NonNullable<typeof target>;
+  const managerRef = useRef<{ target: Target; manager: WebSocketManager } | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    target: Target;
+    state: ConnectionState;
+    id: string | null;
+  } | null>(null);
 
-  // 使用 ref 存储回调
+  // 刷新回调无需断开当前会话。
   const callbacksRef = useRef({ onMessage, onStateChange, onError });
   useEffect(() => {
     callbacksRef.current = { onMessage, onStateChange, onError };
   }, [onMessage, onStateChange, onError]);
 
-  // 消息处理
-  const handleMessage = useCallback((msg: WSMessage) => {
-    if (msg.action === "system.connected") {
-      const payload = msg.payload as { connection_id?: string };
-      setConnectionId(payload.connection_id ?? null);
-    }
-    callbacksRef.current.onMessage?.(msg);
-  }, []);
-
-  // 状态变更处理
-  const handleStateChange = useCallback(
-    (state: ConnectionState, prevState: ConnectionState) => {
-      setConnectionState(state);
-      callbacksRef.current.onStateChange?.(state, prevState);
-    },
-    []
-  );
-
-  // 错误处理
-  const handleError = useCallback((error: Error) => {
-    callbacksRef.current.onError?.(error);
-  }, []);
-
-  // 创建和管理 WebSocket 连接
   useEffect(() => {
-    if (!enabled || !conversationId || !userId) {
-      if (managerRef.current) {
-        managerRef.current.destroy();
-        managerRef.current = null;
-        setConnectionState("disconnected");
-        setConnectionId(null);
+    if (!target) return;
+    const wsUrl = target.baseUrl || getWebSocketBaseUrl();
+    const createManager = target.role === "agent"
+      ? createAgentWebSocketManager
+      : createUserWebSocketManager;
+    const manager = createManager(wsUrl, target.conversationId, target.userId);
+    managerRef.current = { target, manager };
+
+    const unsubscribeMessage = manager.onMessage((msg) => {
+      if (msg.action === "system.connected") {
+        setSnapshot({ target, state: manager.getState(), id: manager.getConnectionId() });
       }
-      return;
-    }
-
-    const wsUrl = baseUrl || getWebSocketBaseUrl();
-    const manager =
-      role === "agent"
-        ? createAgentWebSocketManager(wsUrl, conversationId, userId)
-        : createUserWebSocketManager(wsUrl, conversationId, userId);
-
-    managerRef.current = manager;
-
-    const unsubMessage = manager.onMessage(handleMessage);
-    const unsubState = manager.onStateChange(handleStateChange);
-    const unsubError = manager.onError(handleError);
-
+      callbacksRef.current.onMessage?.(msg);
+    });
+    const unsubscribeState = manager.onStateChange((state, previous) => {
+      setSnapshot({ target, state, id: manager.getConnectionId() });
+      callbacksRef.current.onStateChange?.(state, previous);
+    });
+    const unsubscribeError = manager.onError((error) => callbacksRef.current.onError?.(error));
     manager.connect();
 
     return () => {
-      unsubMessage();
-      unsubState();
-      unsubError();
+      unsubscribeMessage();
+      unsubscribeState();
+      unsubscribeError();
       manager.destroy();
       managerRef.current = null;
     };
-  }, [
-    enabled,
-    conversationId,
-    userId,
-    baseUrl,
-    role,
-    handleMessage,
-    handleStateChange,
-    handleError,
-  ]);
+  }, [target]);
 
+  // 旧页面保留的回调不能把消息发到新连接。
+  const getManager = useCallback(() => {
+    const current = managerRef.current;
+    return current?.target === target ? current.manager : null;
+  }, [target]);
   const sendMessage = useCallback(
-    (action: string, payload: Record<string, unknown>): string => {
-      if (managerRef.current) {
-        return managerRef.current.send(action, payload);
-      }
-      return "";
-    },
-    []
+    (action: string, payload: Record<string, unknown>) => getManager()?.send(action, payload) ?? "",
+    [getManager]
   );
-
   const reconnect = useCallback(() => {
-    if (managerRef.current) {
-      managerRef.current.disconnect();
-      managerRef.current.connect();
-    }
-  }, []);
+    const manager = getManager();
+    manager?.disconnect();
+    manager?.connect();
+  }, [getManager]);
+  const disconnect = useCallback(() => getManager()?.disconnect(), [getManager]);
 
-  const disconnect = useCallback(() => {
-    if (managerRef.current) {
-      managerRef.current.disconnect();
-    }
-  }, []);
-
+  const current = snapshot?.target === target ? snapshot : null;
+  const connectionState = current?.state ?? "disconnected";
   return {
     connectionState,
     isConnected: connectionState === "connected",
-    connectionId,
+    connectionId: current?.id ?? null,
     sendMessage,
     reconnect,
     disconnect,

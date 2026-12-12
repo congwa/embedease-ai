@@ -163,7 +163,7 @@ interface Options {
 
 ##### `abort(): void`
 
-中止当前流。
+中止客户端最近创建的流。并行处理多条会话时，请使用每次 `streamWithTimeline()` 返回的 `abort()` 来停止指定会话。停止、提前退出消费或请求失败时，该轮等待状态会清除。
 
 ---
 

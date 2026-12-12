@@ -23,41 +23,42 @@ export function DatabaseCheckStep({
   onPortChange,
   onConnectionVerified,
 }: DatabaseCheckStepProps) {
-  const [checkStatus, setCheckStatus] = useState<"idle" | "checking" | "success" | "error">("idle");
+  const [checkStatus, setCheckStatus] = useState<"idle" | "checking" | "success" | "error">("checking");
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [latency, setLatency] = useState<number | null>(null);
   const [useCustom, setUseCustom] = useState(false);
 
-  // 初始检查
+  // 初次进入和手动复查使用同一请求。地址改变或离开步骤后忽略旧响应。
   useEffect(() => {
-    handleCheck();
-  }, []);
+    if (checkStatus !== "checking") return;
+    let active = true;
+    checkQdrantConnection({ host: qdrantHost, port: qdrantPort })
+      .then((result) => {
+        if (!active) return;
+        if (result.success) {
+          setCheckStatus("success");
+          setLatency(result.latency_ms);
+        } else {
+          setCheckStatus("error");
+          setErrorMessage(result.message);
+        }
+        onConnectionVerified(result.success);
+      })
+      .catch((error) => {
+        if (!active) return;
+        setCheckStatus("error");
+        setErrorMessage(error instanceof Error ? error.message : "连接检查失败");
+        onConnectionVerified(false);
+      });
+    return () => { active = false; };
+  }, [checkStatus, qdrantHost, qdrantPort, onConnectionVerified]);
 
-  const handleCheck = async () => {
+  /** 复查完成前，旧地址的验证结果不能放行下一步。 */
+  const handleCheck = () => {
+    onConnectionVerified(false);
     setCheckStatus("checking");
     setErrorMessage("");
     setLatency(null);
-
-    try {
-      const result = await checkQdrantConnection({
-        host: qdrantHost,
-        port: qdrantPort,
-      });
-
-      if (result.success) {
-        setCheckStatus("success");
-        setLatency(result.latency_ms);
-        onConnectionVerified(true);
-      } else {
-        setCheckStatus("error");
-        setErrorMessage(result.message);
-        onConnectionVerified(false);
-      }
-    } catch (error) {
-      setCheckStatus("error");
-      setErrorMessage(error instanceof Error ? error.message : "连接检查失败");
-      onConnectionVerified(false);
-    }
   };
 
   const handleHostChange = (host: string) => {
