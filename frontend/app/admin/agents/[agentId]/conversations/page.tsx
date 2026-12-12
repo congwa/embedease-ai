@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import {
   MessageSquare,
@@ -95,8 +95,12 @@ const mockConversations: Conversation[] = [
 ];
 
 export default function AgentConversationsPage() {
-  const params = useParams();
-  const agentId = params.agentId as string;
+  const { agentId } = useParams<{ agentId: string }>();
+  return <AgentConversations key={agentId} agentId={agentId} />;
+}
+
+/** 切换 Agent 时独立加载会话，清除前一个 Agent 的展开项和 FAQ 草稿。 */
+function AgentConversations({ agentId }: { agentId: string }) {
   const { agent } = useAgentDetail({ agentId });
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -109,18 +113,15 @@ export default function AgentConversationsPage() {
   const [selectedAnswer, setSelectedAnswer] = useState("");
   const [selectedSource, setSelectedSource] = useState("");
 
-  const loadConversations = useCallback(async () => {
-    setIsLoading(true);
-    // TODO: 替换为真实 API 调用
-    // const data = await fetch(`/api/v1/admin/agents/${agentId}/conversations`);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    setConversations(mockConversations);
-    setIsLoading(false);
-  }, [agentId]);
-
+  // 当前仍使用示例会话。刷新和首次进入共用加载流程，切换页面时取消未完成的模拟请求。
   useEffect(() => {
-    loadConversations();
-  }, [loadConversations]);
+    if (!isLoading) return;
+    const timer = window.setTimeout(() => {
+      setConversations(mockConversations);
+      setIsLoading(false);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [isLoading]);
 
   const handleAddToFAQ = (userMsg: ConversationMessage, assistantMsg: ConversationMessage, convId: string) => {
     setSelectedQuestion(userMsg.content);
@@ -194,7 +195,7 @@ export default function AgentConversationsPage() {
             <MessageSquare className="h-4 w-4" />
             最近会话
           </CardTitle>
-          <Button variant="outline" size="sm" onClick={loadConversations}>
+          <Button variant="outline" size="sm" onClick={() => setIsLoading(true)} disabled={isLoading}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </CardHeader>

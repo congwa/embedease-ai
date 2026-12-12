@@ -1,5 +1,6 @@
 /** Human-readable role names keep implementation identifiers out of the primary support context. */
 const roleLabels: Record<string, string> = {
+  human_support: "人工客服",
   front_desk_agent: "前台分诊",
   service_planner_agent: "服务规划",
   emotion_deescalation_agent: "情绪安抚",

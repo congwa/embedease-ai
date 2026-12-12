@@ -76,13 +76,16 @@ class FAQRetriever:
                 port=settings.QDRANT_PORT,
             )
 
-            results = await client.search(
-                collection_name=self.collection_name,
-                query_vector=query_vector,
-                query_filter=search_filter,
-                limit=self.top_k,
-                score_threshold=self.similarity_threshold,
-            )
+            try:
+                results = (await client.query_points(
+                    collection_name=self.collection_name,
+                    query=query_vector,
+                    query_filter=search_filter,
+                    limit=self.top_k,
+                    score_threshold=self.similarity_threshold,
+                )).points
+            finally:
+                await client.close()
 
             # 4. 格式化结果
             faq_items: list[dict[str, Any]] = []

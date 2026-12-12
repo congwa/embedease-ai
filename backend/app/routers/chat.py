@@ -28,6 +28,7 @@ from app.services.agent.core.config import (
     AgentConfigLoader,
     get_or_create_default_agent,
 )
+from app.services.agent.middleware.handoff_facts import handoff_user_metadata
 from app.services.chat_runs import chat_run_coordinator
 from app.services.chat_stream_adapter import (
     get_agent_service,
@@ -37,6 +38,7 @@ from app.services.complaint import (
     ComplaintChatStreamOrchestrator,
     ComplaintConversationOrchestrator,
 )
+from app.services.complaint.order_lookup import OrderLookup
 from app.services.conversation import ConversationService
 from app.services.support.handoff import HandoffService
 
@@ -131,7 +133,15 @@ async def _chat(request_data: ChatRequest, request: Request):
 
         # 检查会话的 handoff 状态
         handoff_state = await handoff_service.get_handoff_state(request_data.conversation_id)
-        is_human_mode = handoff_state == HandoffState.HUMAN.value
+        # 客诉待接手时，补充信息直接留给人工，避免对 handoff_pending 再次运行 AI。
+        is_human_mode = handoff_state == HandoffState.HUMAN.value or (
+            is_complaint_agent and handoff_state == HandoffState.PENDING.value
+        )
+
+        order_lookup = (
+            await OrderLookup.from_request(db, agent_config, request_data, request)
+            if is_complaint_agent and not is_human_mode else None
+        )
 
         # 准备图片元数据
         extra_metadata = None
@@ -141,11 +151,15 @@ async def _chat(request_data: ChatRequest, request: Request):
             extra_metadata = {
                 "images": [img.model_dump() for img in request_data.images]  # type: ignore
             }
+        if handoff_state == HandoffState.HUMAN.value:
+            # 仅由服务端标记人工接管期间的用户消息，同时保留图片附件。
+            extra_metadata = {**(extra_metadata or {}), **handoff_user_metadata()}
 
         # 保存用户消息
         user_message = await conversation_service.add_message(
             conversation_id=request_data.conversation_id,
             role="user",
+            message_id=order_lookup.nonce if order_lookup else None,
             content=request_data.message,
             message_type=message_type,
             extra_metadata=extra_metadata,
@@ -239,7 +253,7 @@ async def _chat(request_data: ChatRequest, request: Request):
             if is_complaint_agent:
                 async with get_db_context() as complaint_db:
                     complaint_orchestrator = ComplaintConversationOrchestrator(
-                        complaint_db, agent_config=agent_config,
+                        complaint_db, agent_config=agent_config, order_lookup=order_lookup,
                     )
                     complaint_run_context = await complaint_orchestrator.handle_user_message(
                         conversation_id=request_data.conversation_id,

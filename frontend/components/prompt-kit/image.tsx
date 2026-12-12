@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "@/lib/utils"
-import { useEffect, useState, type ImgHTMLAttributes } from "react"
+import { useCallback, type ImgHTMLAttributes } from "react"
 
 export type GeneratedImageLike = {
   base64?: string
@@ -32,25 +32,18 @@ export const Image = ({
   alt,
   ...props
 }: ImageProps) => {
-  const [objectUrl, setObjectUrl] = useState<string | undefined>(undefined)
-
-  useEffect(() => {
-    if (uint8Array && mediaType) {
-      const blob = new Blob([uint8Array as BlobPart], { type: mediaType })
-      const url = URL.createObjectURL(blob)
-      setObjectUrl(url)
-      return () => {
-        URL.revokeObjectURL(url)
-      }
-    }
-    setObjectUrl(undefined)
-    return
-  }, [uint8Array, mediaType])
-
   const base64Src = getImageSrc({ base64, mediaType })
-  const src = base64Src ?? objectUrl
 
-  if (!src) {
+  // 只为实际挂载的二进制图片申请地址，切换图片或卸载时由 React 调用清理函数。
+  const attachBlob = useCallback((image: HTMLImageElement | null) => {
+    if (!image || base64Src || !uint8Array || !mediaType) return
+    const blob = new Blob([uint8Array as BlobPart], { type: mediaType })
+    const url = URL.createObjectURL(blob)
+    image.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [base64Src, uint8Array, mediaType])
+
+  if (!base64Src && (!uint8Array || !mediaType)) {
     return (
       <div
         aria-label={alt}
@@ -66,7 +59,8 @@ export const Image = ({
 
   return (
     <img
-      src={src}
+      ref={attachBlob}
+      src={base64Src}
       alt={alt}
       className={cn("h-auto max-w-full overflow-hidden rounded-md", className)}
       role="img"

@@ -414,7 +414,7 @@ export default function SkillsPage() {
                 <div className="flex items-center justify-center py-8 text-center">
                   <div className="space-y-2">
                     <p className="text-sm text-muted-foreground">
-                      暂无系统技能，点击"初始化"加载预置技能
+                      暂无系统技能，点击“初始化”加载预置技能
                     </p>
                   </div>
                 </div>

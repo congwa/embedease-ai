@@ -388,6 +388,7 @@ class EffectiveConfigBuilder:
                 "flag_key": "summarization_enabled",
                 "settings_key": "AGENT_SUMMARIZATION_ENABLED",
                 "params": {
+                    "facts_enabled": self._get_value(flags, "summarization_facts_enabled", False),
                     "trigger_messages": self._get_value(flags, "summarization_trigger_messages", settings.AGENT_SUMMARIZATION_TRIGGER_MESSAGES),
                     "keep_messages": self._get_value(flags, "summarization_keep_messages", settings.AGENT_SUMMARIZATION_KEEP_MESSAGES),
                 },

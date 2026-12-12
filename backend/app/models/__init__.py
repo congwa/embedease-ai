@@ -12,6 +12,7 @@ from app.models.agent import (
 from app.models.agent_score_snapshot import AgentScoreSnapshot
 from app.models.app_metadata import AppMetadata
 from app.models.base import Base
+from app.models.complaint_approval import ComplaintApproval
 from app.models.complaint_patrol_event import ComplaintPatrolEvent
 from app.models.complaint_review import ComplaintReview
 from app.models.complaint_task import ComplaintTask
@@ -40,6 +41,7 @@ __all__ = [
     "AgentType",
     "AppMetadata",
     "Base",
+    "ComplaintApproval",
     "ComplaintPatrolEvent",
     "ComplaintReview",
     "ComplaintTask",

@@ -16,6 +16,7 @@ import {
   createAgentWebSocketManager as sdkCreateAgentWebSocketManager,
   type WebSocketManager as SDKWebSocketManager,
 } from "@embedease/chat-sdk";
+import { withHistoryCitations } from "@/lib/timeline/history";
 import { timelineReducer } from "@/lib/timeline/reducer";
 
 import type { ChatEvent, ChatRequest, ImageAttachment } from "@/types/chat";
@@ -97,7 +98,8 @@ export class NewTimelineManager implements ITimelineManager {
   }
 
   initFromHistory(messages: HistoryMessage[]): void {
-    this.state = sdkHistoryToTimeline(messages as Parameters<typeof sdkHistoryToTimeline>[0]) as unknown as TimelineState;
+    const state = sdkHistoryToTimeline(messages as Parameters<typeof sdkHistoryToTimeline>[0]) as unknown as TimelineState;
+    this.state = withHistoryCitations(state, messages);
   }
 }
 

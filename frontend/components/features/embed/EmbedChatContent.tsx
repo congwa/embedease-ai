@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AlertCircle, ArrowUp, Square, X } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, X } from "lucide-react";
 import {
   ChatContainerContent,
   ChatContainerRoot,
@@ -10,7 +10,6 @@ import { Message } from "@/components/prompt-kit/message";
 import { ScrollButton } from "@/components/prompt-kit/scroll-button";
 import { ChatRichInput } from "@/components/features/chat/ChatRichInput";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import type { TimelineItem } from "@/hooks/use-timeline-reducer";
 import {
   LLMCallCluster,
@@ -18,6 +17,7 @@ import {
   TimelineErrorItem,
   TimelineToolCallItem,
   TimelineSupportEventItem,
+  TimelineComplaintEventItem,
 } from "@/components/features/chat/timeline";
 
 interface SuggestedQuestionItem {
@@ -113,6 +113,10 @@ export function EmbedChatContent({
       case "final":
       case "memory.event":
         return null;
+
+      case "complaint.event":
+        if (item.eventType !== "handoff_requested" && item.eventType !== "review_rejected") return null;
+        return <TimelineComplaintEventItem key={item.id} item={item} />;
 
       case "support.event":
         return (

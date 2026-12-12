@@ -401,6 +401,7 @@ graph TD
 - ⭐ **精选推荐** - 推荐热门、高评分商品
 - 🔗 **相似推荐** - 找到类似款式或功能的替代品
 - 🛒 **购买引导** - 提供购买链接和下单指引
+- [中文导购工具搜索（试用）](docs/product-tool-search.md)可按 Agent 启用。常用查询保持可用，低频工具按需加载，默认关闭。
 
 **典型对话**：
 - "帮我找 3000 元以内适合跑步的耳机" → 推荐运动耳机列表
@@ -429,7 +430,7 @@ graph TD
 **核心能力**：
 - 📖 **文档检索** - 从海量文档中找到相关内容
 - 🔎 **语义搜索** - 理解查询意图，不局限于关键词
-- � **引用来源** - 回答时标注文档出处
+- **引用来源** - 主站与嵌入组件可查看引用原文。支持[延迟发货赔付条款核验及人工交接](docs/complaint-evidence.md)。
 - 🎓 **知识整合** - 综合多个文档给出完整答案
 
 **典型对话**：
@@ -448,6 +449,7 @@ graph TD
 
 **典型场景**：
 - 同时支持商品推荐和售后咨询
+- 客诉助手可按需启用[订单和物流查询](docs/complaint-orders.md)。验证商户登录身份后，补发订单号即可在原问题单上查询进度。
 - 结合内部知识库和外部 API
 - 特定行业的定制化需求
 
@@ -469,6 +471,8 @@ graph TD
 | **👤 用户画像** | 记住用户的偏好和习惯 | 记住"喜欢苹果品牌"、"预算通常在 3000 左右" |
 | **📝 事实记忆** | 存储对话中的关键事实 | 记住"上次看过索尼 XM5" |
 | **🕸️ 知识图谱** | 建立实体之间的关联 | 关联"用户 → 喜欢 → 降噪耳机" |
+
+在普通 Agent 的「中间件 → 上下文压缩」中开启[保留关键信息](docs/conversation-summary.md)，可以在长对话和人工接待结束后继续使用用户更正过的预算、订单号和偏好。该选项只对当前会话生效，默认关闭。
 
 ### 🎯 快速配置（Quick Setup）
 
@@ -539,6 +543,7 @@ graph TD
 - 🔔 **实时推送**：匿名用户发起对话时，系统自动推送通知到企业微信或 Webhook
 - 🔗 **一键接入**：推送消息包含对话链接，客服点击即可直接进入会话，无需登录后台
 - 💬 **无缝对接**：客服可以查看完整对话历史，接管后直接与用户沟通
+- 客服可对延迟发货的物流、补偿核实询问进行[双人审批](docs/complaint-approvals.md)。工作台预览文案，复核后发送，默认关闭。
 - 📊 **热度排序**：基于等待时长、消息数、用户活跃度智能排序，优先处理高价值客户
 - ✅ **状态追踪**：消息送达、已读状态实时同步，掌握用户响应情况
 
@@ -743,7 +748,7 @@ pnpm lint              # 前端
 | `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
 | `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
 
-Ruff 和 ESLint 检查改动文件的全文。PR 比较目标分支与模拟合并结果，推送比较推送前后，手动运行比较所选提交与第一父提交。仓库仍有历史 lint 错误，修改旧文件时需一并处理该文件的报错。
+静态检查使用仓库锁定的 Ruff 和 ESLint 版本。PR 运行在 GitHub 生成的模拟合并结果上，因此也能发现与目标分支一起构建时出现的问题。
 
 CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#postgresql) 启动一次性测试实例，只监听临时目录中的 Unix 套接字。通过 `CHECKPOINT_TEST_POSTGRES_DSN` 为检查点测试提供独立数据库。普通测试继续使用 SQLite。本地需要跑 PostgreSQL 回归时，将该变量指向专用测试库。
 
@@ -759,11 +764,14 @@ uv run --locked python scripts/verify_chat_concurrency.py
 
 cd ../frontend
 pnpm install --frozen-lockfile
+pnpm lint
 pnpm build:packages
 for test_script in scripts/verify-*-timeline.ts; do pnpm exec tsx "$test_script"; done
 pnpm build
 pnpm build:embed
 ```
+
+`pnpm lint` 检查前端源码，跳过 Next.js、SDK 和嵌入组件的生成文件。基础 UI 由上游维护，[ESLint 基线](frontend/eslint-suppressions.json)仅登记 `animated-background.tsx` 的两项和 `sidebar.tsx` 的一项历史问题。新增违规会阻止构建。更新这些组件时 CI 还会关闭基线重新检查改动文件，上游修复后用 `pnpm exec eslint --prune-suppressions` 移除相应记录。
 
 ### 构建嵌入式组件
 

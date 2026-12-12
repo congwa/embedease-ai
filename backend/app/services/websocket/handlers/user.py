@@ -11,6 +11,7 @@ from app.core.dependencies import get_services
 from app.core.logging import get_logger
 from app.models.conversation import HandoffState
 from app.schemas.websocket import WSAction, WSRole
+from app.services.agent.middleware.handoff_facts import handoff_user_metadata
 from app.services.websocket.handlers.base import build_server_message
 from app.services.websocket.manager import WSConnection, ws_manager
 from app.services.websocket.router import ws_router
@@ -61,10 +62,11 @@ async def handle_user_send_message(
     client_message_id = payload.get("message_id")
 
     async with get_services() as services:
-        # 检查 handoff 状态和客服在线状态
-        handoff_state = await services.handoff.get_handoff_state(conn.conversation_id)
-        online_status = await services.conversation_repo.get_online_status(conn.conversation_id)
-        agent_online = online_status.get("agent_online", False)
+        # 仅会话本人的用户连接可写入后续 AI 会恢复的用户条件。
+        conversation = await services.handoff.get_conversation(conn.conversation_id)
+        if conn.role != WSRole.USER or not conversation or conversation.user_id != conn.identity:
+            raise PermissionError("无权发送此会话的用户消息")
+        handoff_state = conversation.handoff_state
 
         if handoff_state == HandoffState.HUMAN.value:
             # 人工模式：保存消息并转发给客服
@@ -73,11 +75,12 @@ async def handle_user_send_message(
                 role="user",
                 content=content,
                 message_id=client_message_id,
+                extra_metadata=handoff_user_metadata(),
             )
 
             # 检查客服是否在线，尝试推送
             sent_count = 0
-            if agent_online:
+            if conversation.agent_online:
                 server_msg = build_server_message(
                     action=WSAction.SERVER_MESSAGE,
                     payload={

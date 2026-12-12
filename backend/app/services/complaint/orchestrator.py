@@ -14,6 +14,7 @@ from typing import Any
 
 from anyio import CancelScope
 from langgraph_agent_kit import make_event
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
@@ -21,10 +22,12 @@ from app.core.model_fallback import ModelTurn, build_chat_models, fallback_enabl
 from app.models.complaint_review import ComplaintReview
 from app.models.complaint_task import ComplaintTask
 from app.models.complaint_ticket import ComplaintTicket
+from app.models.conversation import Conversation
 from app.repositories.complaint_ticket import ComplaintTicketRepository
 from app.repositories.conversation import ConversationRepository
 from app.schemas.agent import AgentConfig
 from app.schemas.complaint import (
+    ComplaintEvidence,
     ComplaintMessageIntakeResult,
     ComplaintReviewStatus,
     ComplaintTriageResult,
@@ -34,9 +37,11 @@ from app.schemas.complaint import (
     TicketStreamSummary,
 )
 from app.schemas.websocket import WSAction, WSRole
+from app.services.complaint.evidence import current_policy, review_evidence
 from app.services.complaint.executor_service import ExecutorService
 from app.services.complaint.handoff_service import ComplaintHandoffService
 from app.services.complaint.message_intake_service import ComplaintMessageIntakeService
+from app.services.complaint.order_lookup import OrderLookup, OrderReceipt, authorized
 from app.services.complaint.planner_service import PlannerService
 from app.services.complaint.review_service import ReviewService
 from app.services.complaint.task_service import TaskService
@@ -103,6 +108,19 @@ class ComplaintRunContext:
     pre_stream_events: list[dict[str, Any]]
     post_stream_events: list[dict[str, Any]]
     assistant_extra_metadata: dict[str, Any] = field(default_factory=dict)
+    selected_policy: ComplaintEvidence | None = None
+    order_receipt: OrderReceipt | None = None
+
+
+async def can_continue(
+    session: AsyncSession, conversation_id: str, user_id: str, ticket_id: str
+) -> bool:
+    """在模型等待结束和外发前，从数据库确认当前问题单仍由 AI 接待。"""
+    return bool(await session.scalar(select(Conversation.id).where(
+        Conversation.id == conversation_id, Conversation.user_id == user_id,
+        Conversation.current_ticket_id == ticket_id, Conversation.handoff_state == "ai",
+        Conversation.conversation_mode == "ai",
+    )))
 
 
 class ComplaintConversationOrchestrator:
@@ -111,7 +129,10 @@ class ComplaintConversationOrchestrator:
     这个编排器把 router 入口从“直接回答消息”改成“围绕当前主 ticket 推进处理闭环”。
     """
 
-    def __init__(self, session: AsyncSession, *, agent_config: AgentConfig | None = None):
+    def __init__(
+        self, session: AsyncSession, *, agent_config: AgentConfig | None = None,
+        order_lookup: OrderLookup | None = None,
+    ):
         """初始化客诉编排器。
 
         Args:
@@ -126,8 +147,11 @@ class ComplaintConversationOrchestrator:
         self.task_service = TaskService(session)
         self.review_service = ReviewService(session)
         self.message_intake_service = ComplaintMessageIntakeService(session)
-        self.planner_service = PlannerService(session)
-        self.executor_service = ExecutorService(session, agent_config=agent_config)
+        self.order_lookup = order_lookup
+        self.planner_service = PlannerService(session, order_lookup=order_lookup)
+        self.executor_service = ExecutorService(
+            session, agent_config=agent_config, order_lookup=order_lookup
+        )
         self.complaint_handoff_service = ComplaintHandoffService(session)
         self.support_state_service = SupportStateService(session)
 
@@ -286,6 +310,8 @@ class ComplaintConversationOrchestrator:
             last_user_message=user_message,
         )
 
+        if not await can_continue(self.session, conversation_id, user_id, ticket.id):
+            raise ValueError("规划期间接待状态已变更")
         ticket = await self.ticket_service.set_current_agent(ticket, planner_decision.assigned_agent_tag)
         ticket = await self.ticket_service.set_current_node(ticket, planner_decision.next_node_key)
         ticket = await self.ticket_service.mark_planned(ticket)
@@ -362,6 +388,12 @@ class ComplaintConversationOrchestrator:
             last_user_message=prepared.user_message,
         )
 
+        if not await can_continue(self.session, prepared.conversation_id, prepared.user_id, ticket.id):
+            raise ValueError("执行期间接待状态已变更")
+        selected_policy = await review_evidence(
+            self.session, conversation_id=prepared.conversation_id, ticket_id=ticket.id,
+            result=executor_result,
+        )
         ticket = await self.ticket_service.merge_slot_data(ticket, executor_result.collected_slots)
         ticket = await self.ticket_service.mark_pending_review(ticket)
         executor_task = await self.task_service.update_output_payload(
@@ -428,6 +460,12 @@ class ComplaintConversationOrchestrator:
         handoff_result: HandoffRequestResult | None = None
         should_emit_assistant_final = False
 
+        handoff_summary = {
+            "reasons": review_decision.reasons,
+            "suggested_next_agent": review_decision.suggested_next_agent,
+            "evidence": [item.model_dump() for item in executor_result.evidence],
+            "pending_checks": executor_result.pending_checks,
+        }
         if review_decision.status == ComplaintReviewStatus.PASSED:
             if prepared.planner_decision.task_type == "resolution" and executor_result.task_completed:
                 ticket = await self.ticket_service.mark_resolved(
@@ -460,10 +498,7 @@ class ComplaintConversationOrchestrator:
                 handoff_result = await self.complaint_handoff_service.request_handoff_for_ticket(
                     ticket,
                     handoff_reason="连续 review 驳回后升级人工",
-                    handoff_summary={
-                        "reasons": review_decision.reasons,
-                        "suggested_next_agent": review_decision.suggested_next_agent,
-                    },
+                    handoff_summary=handoff_summary,
                     requested_by="complaint_reviewer",
                 )
 
@@ -477,10 +512,7 @@ class ComplaintConversationOrchestrator:
             handoff_result = await self.complaint_handoff_service.request_handoff_for_ticket(
                 ticket,
                 handoff_reason=review_decision.reasons[0] if review_decision.reasons else "review escalated",
-                handoff_summary={
-                    "reasons": review_decision.reasons,
-                    "suggested_next_agent": review_decision.suggested_next_agent,
-                },
+                handoff_summary=handoff_summary,
                 requested_by="complaint_reviewer",
             )
 
@@ -491,9 +523,8 @@ class ComplaintConversationOrchestrator:
                     "payload": {
                         "conversation_id": handoff_result.conversation_id,
                         "ticket_id": handoff_result.ticket_id,
-                        "handoff_reason": handoff_result.handoff_reason,
-                        "handoff_summary": handoff_result.handoff_summary,
-                        "message": executor_result.content,
+                        "handoff_reason": "已请求人工客服接手，请稍候。",
+                        "message": "客服将核实您的订单和处理进度。",
                     },
                 }
             )
@@ -505,8 +536,7 @@ class ComplaintConversationOrchestrator:
         ticket_summary = self.ticket_service.build_stream_summary(ticket)
         assistant_extra_metadata = {
             "complaint_ticket_id": ticket.id,
-            "planner": prepared.planner_decision.model_dump(mode="json"),
-            "review": review_decision.model_dump(mode="json"),
+            "review_status": review_decision.status.value,
         }
 
         return ComplaintRunContext(
@@ -524,6 +554,11 @@ class ComplaintConversationOrchestrator:
             pre_stream_events=prepared.pre_stream_events,
             post_stream_events=post_stream_events,
             assistant_extra_metadata=assistant_extra_metadata,
+            selected_policy=selected_policy if should_emit_assistant_final else None,
+            order_receipt=(
+                self.order_lookup.receipt
+                if self.order_lookup and self.order_lookup.nonce == prepared.user_message_id else None
+            ),
         )
 
     def _run_front_desk(
@@ -544,7 +579,10 @@ class ComplaintConversationOrchestrator:
         extracted_slots = self._extract_triage_slots(user_message)
         sentiment = self._detect_sentiment(user_message)
         emotional_intensity = self._detect_emotional_intensity(user_message)
-        requested_human = any(marker in user_message for marker in ("人工", "真人", "客服", "转人工", "专员"))
+        requested_human = bool(re.search(
+            r"人工|真人|专员|(?:找|转|联系|叫|接入|呼叫)(?:一下|个|一位)?客服|^客服[！!？?。]*$",
+            user_message.strip(),
+        ))
         risk_level = self._detect_risk_level(
             user_message=user_message,
             requested_human=requested_human,
@@ -732,6 +770,7 @@ class ComplaintConversationOrchestrator:
 
         这个内部方法服务于 SSE 和前端任务阶段展示，保持所有 task 事件结构一致。
         """
+        # 草稿、工具原文和内部规划只在工作台读取。
         return {
             "type": event_type,
             "payload": {
@@ -741,10 +780,6 @@ class ComplaintConversationOrchestrator:
                     "task_type": task.task_type,
                     "agent_tag": task.agent_tag,
                     "status": task.status,
-                    "goal": task.goal,
-                    "success_criteria": list(task.success_criteria or []),
-                    "output_payload": task.output_payload,
-                    "failure_reason": task.failure_reason,
                 }
             },
         }
@@ -777,8 +812,6 @@ class ComplaintConversationOrchestrator:
             "status": review_decision.status.value,
             "score": review_decision.score,
             "risk_level": review_decision.risk_level,
-            "reasons": review_decision.reasons,
-            "suggested_next_agent": review_decision.suggested_next_agent,
             "should_handoff": review_decision.should_handoff,
         }
 
@@ -894,6 +927,32 @@ class ComplaintChatStreamOrchestrator:
         for event in self._run_context.pre_stream_events:
             yield self._make_stream_event(event)
 
+        citations = []
+        ctx = self._run_context
+        content = ctx.assistant_candidate_content
+        if ctx.should_emit_assistant_final:
+            db = self._conversation_service.session
+            active = await can_continue(db, ctx.conversation_id, ctx.user_id, ctx.ticket_id)
+            if active and ctx.order_receipt:
+                active = await authorized(
+                    db, ctx.order_receipt.agent_id, ctx.conversation_id, ctx.order_receipt.task_id
+                )
+                # 私密回执只发给当前连接，不替换持久化的候选正文。
+                content = ctx.order_receipt.content
+            if active and ctx.selected_policy:
+                citations = await self._prepare_policy_reply(ctx.selected_policy)
+            else:
+                await db.commit()  # 不在流式输出期间持有读事务。
+            if not active or (ctx.selected_policy and not citations):
+                yield make_event(
+                    seq=self._next_seq(),
+                    conversation_id=self._run_context.conversation_id,
+                    message_id=self._assistant_message_id,
+                    type="error",
+                    payload={"message": "政策或接待状态已变更，请刷新会话后重试。"},
+                )
+                return
+
         if self._run_context.should_emit_assistant_final and self._run_context.assistant_candidate_content:
             yield make_event(
                 seq=self._next_seq(),
@@ -902,7 +961,7 @@ class ComplaintChatStreamOrchestrator:
                 type="llm.call.start",
                 payload={"message_count": 1},
             )
-            for chunk in self._chunk_text(self._run_context.assistant_candidate_content):
+            for chunk in self._chunk_text(content):
                 yield make_event(
                     seq=self._next_seq(),
                     conversation_id=self._run_context.conversation_id,
@@ -918,6 +977,13 @@ class ComplaintChatStreamOrchestrator:
                 payload={"elapsed_ms": 0, "message_count": 1},
             )
 
+        if citations:
+            yield make_event(
+                seq=self._next_seq(), conversation_id=self._run_context.conversation_id,
+                message_id=self._assistant_message_id,
+                type="assistant.citations", payload={"items": citations},
+            )
+
         for event in self._run_context.post_stream_events:
             yield self._make_stream_event(event)
 
@@ -927,9 +993,34 @@ class ComplaintChatStreamOrchestrator:
                 conversation_id=self._run_context.conversation_id,
                 message_id=self._assistant_message_id,
                 type="assistant.final",
-                payload={"content": self._run_context.assistant_candidate_content},
+                payload={"content": content,
+                         **({"citations": citations} if citations else {})},
             )
-            await self._save_assistant_message()
+            if not citations:
+                await self._save_assistant_message()
+
+    async def _prepare_policy_reply(self, policy: ComplaintEvidence) -> list[dict]:
+        """首字前复核授权，引用凭证与正文同事务提交，防止断流留下孤立凭证。"""
+        from app.models.knowledge_document import Document
+        from app.services.knowledge.rag.citations import stable_citations, store_citation
+
+        db = self._conversation_service.session
+        ctx = self._run_context
+        item = await current_policy(
+            db, conversation_id=ctx.conversation_id, ticket_id=ctx.ticket_id, evidence=policy
+        )
+        if not item:
+            return []
+        doc = await db.get(Document, policy.document_id)
+        if not doc or doc.deleted or not doc.enabled or doc.current_revision_id != policy.revision_id:
+            return []
+        citation = await store_citation(
+            db, doc, item, conversation_id=ctx.conversation_id, message_id=self._assistant_message_id
+        )
+        ctx.assistant_extra_metadata["citations"] = stable_citations([citation])
+        await self._save_assistant_message()
+        await db.commit()
+        return [citation]
 
     def _make_stream_event(self, event: dict[str, Any]) -> dict[str, Any]:
         """把 complaint 事件包装成标准 stream event。

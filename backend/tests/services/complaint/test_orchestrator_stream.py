@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -27,6 +28,8 @@ class FakeConversationService:
     def __init__(self) -> None:
         """初始化模拟服务。"""
         self.saved_messages: list[dict] = []
+        self.session = AsyncMock()
+        self.session.scalar.return_value = "conv_123"
 
     async def add_message(self, **kwargs: object) -> None:
         """记录 assistant 落库调用，用于验证是否真正保存消息。"""

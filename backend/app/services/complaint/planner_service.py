@@ -15,8 +15,18 @@ from app.core.logging import get_logger
 from app.core.model_fallback import ModelTurn
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.complaint import ComplaintTriageResult, PlannerDecision
+from app.services.complaint.order_lookup import OrderLookup
 
 logger = get_logger("complaint.planner")
+
+# 问题单审查依赖固定任务类型，不能用模型自由生成的岗位名跳过审查分支。
+_TASK_BY_ROLE = {
+    "handoff_orchestrator_agent": "handoff",
+    "emotion_deescalation_agent": "emotion",
+    "case_intake_agent": "case_collect",
+    "faq_policy_agent": "faq",
+    "resolution_execution_agent": "resolution",
+}
 
 # 可分派的岗位说明，用于在 LLM 提示词中描述各选项含义
 _AGENT_OPTIONS = """
@@ -36,13 +46,14 @@ class PlannerService:
     保证规划结果在任意环境下均有输出。
     """
 
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, *, order_lookup: OrderLookup | None = None):
         """初始化 planner 服务。
 
         Args:
             session: 当前业务请求使用的数据库会话。
         """
         self.session = session
+        self.order_lookup = order_lookup
 
     async def plan(
         self,
@@ -56,6 +67,12 @@ class PlannerService:
 
         优先走 LLM 结构化输出；LLM 不可用或输出无效时降级为规则引擎。
         """
+        if triage_result.requested_human or triage_result.risk_level == "high" or ticket.handoff_required:
+            return self._plan_with_rules(
+                ticket=ticket, triage_result=triage_result, last_user_message=last_user_message,
+            )
+        if self.order_lookup and self.order_lookup.matches(ticket, last_user_message):
+            return self.order_lookup.plan()
         try:
             return await self._plan_with_llm(
                 model_turn=model_turn,
@@ -92,7 +109,9 @@ class PlannerService:
         from app.core.llm import get_chat_model
 
         slot_summary = (
-            "、".join(f"{k}={v}" for k, v in (ticket.slot_data or {}).items())
+            "、".join(
+                f"{k}={v}" for k, v in (ticket.slot_data or {}).items() if k != "order_lookup"
+            )
             or "暂无"
         )
         missing_summary = (
@@ -121,7 +140,7 @@ class PlannerService:
 4. 若用户消息涉及政策/规则/退款原因询问，选 faq_policy_agent
 5. 其他情况选 resolution_execution_agent
 
-请根据以上信息输出规划决策，task_type 与 assigned_agent_tag 保持一致。"""
+请按以下岗位和任务类型对应表输出规划决策：{_TASK_BY_ROLE}。"""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -139,6 +158,10 @@ class PlannerService:
         if not isinstance(result, PlannerDecision):
             raise ValueError(f"LLM 输出无效，类型为 {type(result)}")
 
+        if result.assigned_agent_tag not in _TASK_BY_ROLE:
+            raise ValueError("模型规划的客服岗位未注册")
+        result.task_type = _TASK_BY_ROLE[result.assigned_agent_tag]
+        result.should_handoff = result.should_handoff or result.task_type == "handoff"
         logger.info(
             "LLM planner 完成规划",
             assigned_agent=result.assigned_agent_tag,

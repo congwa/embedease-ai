@@ -1,5 +1,7 @@
 // 会话相关类型
 
+import type { ChatCitation } from "./chat";
+
 export interface Conversation {
   id: string;
   user_id: string;
@@ -14,6 +16,7 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   products?: string | null;
+  extra_metadata?: { citations?: ChatCitation[] } | null;
   created_at: string;
 }
 

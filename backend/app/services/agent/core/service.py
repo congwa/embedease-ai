@@ -389,7 +389,8 @@ class AgentService:
             history = []
 
             for msg in messages:
-                if isinstance(msg, HumanMessage):
+                # 压缩节点生成的内部摘要不是访客发送的聊天记录。
+                if isinstance(msg, HumanMessage) and msg.additional_kwargs.get("lc_source") != "summarization":
                     history.append({"role": "user", "content": msg.content})
                 elif isinstance(msg, AIMessage):
                     history.append({"role": "assistant", "content": msg.content})

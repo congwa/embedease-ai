@@ -3,7 +3,7 @@
  */
 
 import type { Product } from "@/types/product";
-import type { TodoItem, ImageAttachment } from "@/types/chat";
+import type { ChatCitation, TodoItem, ImageAttachment } from "@/types/chat";
 
 /** 状态类型 */
 export type ItemStatus = "running" | "success" | "error" | "empty";
@@ -77,6 +77,7 @@ export interface UserMessageItem {
 }
 
 export interface LLMCallClusterItem {
+  citations?: ChatCitation[];
   type: "llm.call.cluster";
   id: string;
   turnId: string;
@@ -163,6 +164,7 @@ export interface ComplaintEventItem {
   taskType?: string;
   agentTag?: string;
   reviewScore?: number;
+  ticketStatus?: string;
   ts: number;
 }
 

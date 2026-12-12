@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Route, Save, Loader2 } from "lucide-react";
 import { useAgentDetail } from "@/lib/hooks/use-agents";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -16,20 +16,17 @@ export default function MultiAgentRoutingPage() {
   const params = useParams();
   const agentId = params.agentId as string;
   const { agent } = useAgentDetail({ agentId });
-  
+  if (!agent || agent.id !== agentId) return null;
+  return <RoutingForm key={agentId} description={agent.description ?? ""} />;
+}
+
+/** 只在当前 Agent 的草稿尚未修改时使用服务器描述，避免刷新覆盖编辑。 */
+function RoutingForm({ description }: { description: string }) {
   const [routingHints, setRoutingHints] = useState("");
   const [priority, setPriority] = useState(100);
-  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-
-  useEffect(() => {
-    if (agent) {
-      setDescription(agent.description || "");
-    }
-  }, [agent]);
-
-  if (!agent) return null;
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -120,9 +117,9 @@ export default function MultiAgentRoutingPage() {
         </CardHeader>
         <CardContent>
           <Textarea
-            value={description}
+            value={draft ?? description}
             onChange={(e) => {
-              setDescription(e.target.value);
+              setDraft(e.target.value);
               setHasChanges(true);
             }}
             placeholder="描述此 Agent 的专长和适用场景..."

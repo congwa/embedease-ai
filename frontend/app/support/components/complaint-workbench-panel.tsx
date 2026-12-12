@@ -1,5 +1,7 @@
 /** Compact, read-only complaint context helps staff take over without obscuring the conversation. */
-import { ClipboardList, ShieldCheck, Sparkles } from "lucide-react";
+import { ClipboardList, ShieldCheck } from "lucide-react";
+import { ComplaintApprovals } from "./complaint-approvals";
+import { ComplaintHandoffSummary } from "./complaint-handoff-summary";
 import { getSupportAgentLabel } from "../lib/agent-labels";
 import { Button } from "@/components/ui/button";
 import type {
@@ -9,6 +11,7 @@ import type {
   TicketStateSummary,
 } from "@/types/websocket";
 import {
+  getComplaintIssueLabel,
   getComplaintReviewStatusLabel,
   getComplaintTaskStatusLabel,
   getComplaintTaskTypeLabel,
@@ -27,21 +30,15 @@ interface ComplaintWorkbenchPanelProps {
   onReopenTicket?: () => void;
 }
 
-/** Dynamic summary values remain readable; no backend fields are assumed or fabricated. */
-function summaryText(value: unknown): string {
-  if (value == null || value === "") return "未提供";
-  if (Array.isArray(value)) return value.map(summaryText).join(" / ");
-  return typeof value === "object"
-    ? JSON.stringify(value, null, 2)
-    : String(value);
-}
-
 /** Translate standard severity codes while preserving unknown future values. */
 function levelLabel(value?: string | null) {
   return (
-    ({ high: "高", medium: "中", low: "低" } as Record<string, string>)[
-      value ?? ""
-    ] ??
+    (
+      { urgent: "紧急", high: "高", medium: "中", low: "低" } as Record<
+        string,
+        string
+      >
+    )[value ?? ""] ??
     value ??
     "未评估"
   );
@@ -63,6 +60,10 @@ export function ComplaintWorkbenchPanel({
     currentTicket && ["resolved", "closed"].includes(currentTicket.status);
   return (
     <div className="space-y-5 pt-4 text-sm">
+      <ComplaintHandoffSummary
+        summary={handoffSummary}
+        reason={handoffReason || currentTicket?.handoff_reason}
+      />
       <section className="border-b border-border pb-5">
         <div className="mb-4 flex items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-xs font-semibold">
@@ -81,7 +82,7 @@ export function ComplaintWorkbenchPanel({
         {currentTicket ? (
           <>
             <p className="mb-3 font-medium leading-6">
-              {currentTicket.primary_issue_tag || "待识别问题"}
+              {getComplaintIssueLabel(currentTicket.primary_issue_tag)}
             </p>
             <div className="mb-5 flex flex-wrap gap-1.5">
               <span className="support-badge bg-secondary text-foreground">
@@ -148,6 +149,17 @@ export function ComplaintWorkbenchPanel({
           </p>
         )}
       </section>
+      {currentTicket && (
+        <ComplaintApprovals
+          key={currentTicket.id}
+          ticketId={currentTicket.id}
+          revision={[
+            currentTicket.updated_at,
+            currentTicket.status,
+            currentTicket.handoff_required,
+          ].join("/")}
+        />
+      )}
       <section className="border-b border-border pb-5">
         <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold">
           <ShieldCheck className="size-3.5" aria-hidden="true" />
@@ -186,49 +198,13 @@ export function ComplaintWorkbenchPanel({
           <p className="text-xs text-muted-foreground">暂无审查结果</p>
         )}
       </section>
-      {(handoffReason ||
-        Object.keys(handoffSummary ?? {}).length > 0 ||
-        secondaryIssues.length > 0) && (
+      {secondaryIssues.length > 0 && (
         <section className="border-b border-border pb-5">
-          <h3 className="mb-3 flex items-center gap-2 text-xs font-semibold">
-            <Sparkles className="size-3.5" aria-hidden="true" />
-            AI 交接摘要
-          </h3>
-          {handoffReason && (
-            <p className="mb-3 text-xs leading-6 text-muted-foreground">
-              {handoffReason}
-            </p>
-          )}
-          <dl className="space-y-3">
-            {Object.entries(handoffSummary ?? {}).map(([key, value]) => (
-              <div
-                key={key}
-                className="rounded-2xl border border-border bg-secondary/60 p-3"
-              >
-                <dt className="mb-1 text-xs text-muted-foreground">
-                  {(
-                    {
-                      user_request: "客户诉求",
-                      current_progress: "当前进展",
-                      suggested_action: "建议下一步",
-                      summary: "处理摘要",
-                      missing_information: "待补充信息",
-                    } as Record<string, string>
-                  )[key] ?? key.replaceAll("_", " ")}
-                </dt>
-                <dd className="whitespace-pre-wrap text-xs leading-6">
-                  {summaryText(value)}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          <h3 className="mb-3 text-xs font-semibold">其他诉求</h3>
           {secondaryIssues.map((issue, index) => (
-            <div
-              key={index}
-              className="mt-3 rounded-2xl border border-border p-3"
-            >
+            <div key={index} className="mt-3">
               <p className="text-xs font-medium">
-                次级诉求 · {issue.issue_tag || "待分类"}
+                {getComplaintIssueLabel(issue.issue_tag)}
               </p>
               <p className="mt-2 text-xs leading-6 text-muted-foreground">
                 {issue.reason || "消息中出现了额外诉求"}

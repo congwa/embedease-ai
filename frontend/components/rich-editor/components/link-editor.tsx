@@ -16,38 +16,32 @@ interface LinkEditorProps {
   showRemove?: boolean;
 }
 
-export function LinkEditor({
-  visible,
+/** 新打开的链接使用独立草稿，切换目标时丢弃尚未保存的输入。 */
+export function LinkEditor({ visible, position, ...props }: LinkEditorProps) {
+  if (!visible || !position) return null;
+  return (
+    <LinkForm
+      key={JSON.stringify([props.link.href, props.link.text])}
+      position={position}
+      {...props}
+    />
+  );
+}
+
+/** 仅在弹层可见时监听外部点击，避免快速关闭后残留监听器。 */
+function LinkForm({
   position,
   link,
   onSave,
   onRemove,
   onCancel,
   showRemove = true,
-}: LinkEditorProps) {
+}: Omit<LinkEditorProps, "visible" | "position"> & { position: NonNullable<LinkEditorProps["position"]> }) {
   const [href, setHref] = useState<string>(link.href || "");
   const [text, setText] = useState<string>(link.text || "");
   const containerRef = useRef<HTMLDivElement>(null);
-  const hrefInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (visible) {
-      setHref(link.href || "");
-      setText(link.text || "");
-    }
-  }, [visible, link.href, link.text]);
-
-  useEffect(() => {
-    if (visible && hrefInputRef.current) {
-      setTimeout(() => {
-        hrefInputRef.current?.focus();
-      }, 100);
-    }
-  }, [visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
       if (
@@ -60,14 +54,12 @@ export function LinkEditor({
       onCancel();
     };
 
-    setTimeout(() => {
-      document.addEventListener("mousedown", handleClickOutside);
-    }, 100);
+    document.addEventListener("mousedown", handleClickOutside);
 
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [visible, onCancel]);
+  }, [onCancel]);
 
   const handleSave = useCallback(() => {
     const trimmedHref = href.trim();
@@ -90,8 +82,6 @@ export function LinkEditor({
     [handleSave, onCancel]
   );
 
-  if (!visible || !position) return null;
-
   return (
     <div
       ref={containerRef}
@@ -106,7 +96,7 @@ export function LinkEditor({
       <div className="mb-3">
         <Label className="mb-1 block text-xs font-semibold">链接文本</Label>
         <Input
-          ref={hrefInputRef}
+          autoFocus
           value={text}
           placeholder="输入链接文本"
           onChange={(e) => setText(e.target.value)}

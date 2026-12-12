@@ -119,6 +119,24 @@ async def _build_single_agent(
     # 4. 构建中间件链
     middlewares = build_middlewares_for_agent(config, model, alternate=alternate)
 
+    # 仅在已授权的普通导购工具中延迟加载。搜索不得重新扫描全量目录或注入角色工具。
+    search_enabled = False
+    if (
+        config.type == "product"
+        and not config.role_tag
+        and config.middleware_flags
+        and config.middleware_flags.product_tool_search_enabled
+    ):
+        from app.services.agent.middleware.product_tool_search import (
+            DEFERRED_PRODUCT_TOOLS,
+            ProductToolSearchMiddleware,
+        )
+
+        deferred = DEFERRED_PRODUCT_TOOLS.intersection(tool.name for tool in tools)
+        if deferred:
+            middlewares.append(ProductToolSearchMiddleware(deferred))
+            search_enabled = True
+
     # 5. 确定结构化输出格式
     response_format = None
     if use_structured_output:
@@ -171,6 +189,9 @@ async def _build_single_agent(
         return agent
 
     except TypeError:
+        if search_enabled:
+            # 不能通过兼容分支跳过工具执行前的权限校验。
+            raise
         # 兼容较老版本：不支持某些参数时回退
         if use_reply_stream:
             # 不能因兼容回退而丢失答复来源的标记。

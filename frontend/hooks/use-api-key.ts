@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 
 type ApiKeyListener = () => void
 
@@ -36,37 +36,22 @@ class ApiKeyManager {
 
 const apiKeyManager = new ApiKeyManager()
 
+/** 同步本页保存、删除和其他标签页的存储变更，包含清空全部存储。 */
+function subscribeApiKey(listener: ApiKeyListener) {
+  const unsubscribe = apiKeyManager.subscribe(listener)
+  const handleStorageChange = (event: StorageEvent) => {
+    if (event.key === "OPENAI_API_KEY" || event.key === null) listener()
+  }
+  window.addEventListener("storage", handleStorageChange)
+  return () => {
+    unsubscribe()
+    window.removeEventListener("storage", handleStorageChange)
+  }
+}
+
+/** 服务端不读取浏览器密钥，客户端从同一个存储快照推导可用状态。 */
 export function useApiKey() {
-  const [apiKey, setApiKey] = useState<string | null>(null)
-  const [hasApiKey, setHasApiKey] = useState(false)
-
-  const updateState = useCallback(() => {
-    const key = apiKeyManager.getApiKey()
-    setApiKey(key)
-    setHasApiKey(!!key)
-  }, [])
-
-  useEffect(() => {
-    // Initial state
-    updateState()
-
-    // Subscribe to manager updates
-    const unsubscribe = apiKeyManager.subscribe(updateState)
-
-    // Listen for cross-tab storage changes
-    const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === "OPENAI_API_KEY") {
-        updateState()
-      }
-    }
-
-    window.addEventListener("storage", handleStorageChange)
-
-    return () => {
-      unsubscribe()
-      window.removeEventListener("storage", handleStorageChange)
-    }
-  }, [updateState])
+  const apiKey = useSyncExternalStore(subscribeApiKey, apiKeyManager.getApiKey, () => null)
 
   const saveApiKey = useCallback((key: string) => {
     apiKeyManager.setApiKey(key)
@@ -78,7 +63,7 @@ export function useApiKey() {
 
   return {
     apiKey,
-    hasApiKey,
+    hasApiKey: !!apiKey,
     saveApiKey,
     deleteApiKey,
     getApiKey: apiKeyManager.getApiKey,
