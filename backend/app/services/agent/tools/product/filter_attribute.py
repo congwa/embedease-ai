@@ -26,6 +26,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import or_, select
 
@@ -60,7 +61,7 @@ class ListProductsByAttributeResponse(BaseModel):
 @tool
 async def list_products_by_attribute(
     keyword: Annotated[str, Field(description="属性关键词，必须是单一关键词，如：简约")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     limit: Annotated[int | None, Field(default=10, description="返回的商品数量上限")] = 10,
 ) -> str:
     """根据属性关键词列出商品。

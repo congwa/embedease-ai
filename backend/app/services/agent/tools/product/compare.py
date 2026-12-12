@@ -35,6 +35,7 @@ import uuid
 from typing import Annotated, Any
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
@@ -82,7 +83,7 @@ class CompareProductsResponse(BaseModel):
 @tool
 async def compare_products(
     product_ids: Annotated[list[str], Field(description="要比较的商品ID列表（至少2个）")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
 ) -> str:
     """比较多个商品的差异。
 

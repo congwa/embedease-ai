@@ -183,3 +183,43 @@ async def test_chat_completions_refusal_preserves_provider_message():
         )
     )
     assert (await handler.finalize())["content"] == "请改用其他方式查询。"
+
+
+def test_business_tools_serialize_chat_context_without_exposing_runtime():
+    """所有商品和知识库工具按真实上下文序列化，模型端不应看到注入参数。"""
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+
+    from app.services.agent.tools.registry import get_tools_for_agent
+
+    config = AgentConfig(
+        agent_id="qa",
+        name="助手",
+        type="kb",
+        system_prompt="查询资料",
+        knowledge_config={
+            "id": "kb",
+            "name": "资料库",
+            "created_at": "2026-01-01T00:00:00Z",
+            "updated_at": "2026-01-01T00:00:00Z",
+        },
+    )
+    context = ChatContext(
+        conversation_id="thread", user_id="buyer", assistant_message_id="answer", emitter=Mock()
+    )
+    runtime = ToolRuntime(
+        context=context,
+        state={},
+        config={},
+        stream_writer=lambda _: None,
+        tool_call_id="call_1",
+        store=None,
+    )
+    tools = get_tools_for_agent(config)
+    assert {"search_products", "guide_user", "kb_search"} <= {t.name for t in tools}
+    for business_tool in tools:
+        schema = business_tool.get_input_schema()
+        arguments = schema.model_construct(runtime=runtime)
+        payload = arguments.model_dump(include={"runtime"}, warnings="error")
+        assert payload["runtime"]["context"]["user_id"] == "buyer"
+        public = convert_to_openai_tool(business_tool)["function"]["parameters"]
+        assert "runtime" not in public["properties"]

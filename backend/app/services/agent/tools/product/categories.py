@@ -23,6 +23,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -52,7 +53,7 @@ class ListAllCategoriesResponse(BaseModel):
 
 @tool
 async def list_all_categories(
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     limit: Annotated[int | None, Field(default=None, description="返回的分类数量上限")] = None,
 ) -> str:
     """列出商品库中的所有分类及其统计信息。
