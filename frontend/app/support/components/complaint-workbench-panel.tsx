@@ -1,5 +1,6 @@
 /** Compact, read-only complaint context helps staff take over without obscuring the conversation. */
 import { ClipboardList, ShieldCheck } from "lucide-react";
+import { ComplaintApprovals } from "./complaint-approvals";
 import { ComplaintHandoffSummary } from "./complaint-handoff-summary";
 import { getSupportAgentLabel } from "../lib/agent-labels";
 import { Button } from "@/components/ui/button";
@@ -148,6 +149,17 @@ export function ComplaintWorkbenchPanel({
           </p>
         )}
       </section>
+      {currentTicket && (
+        <ComplaintApprovals
+          key={currentTicket.id}
+          ticketId={currentTicket.id}
+          revision={[
+            currentTicket.updated_at,
+            currentTicket.status,
+            currentTicket.handoff_required,
+          ].join("/")}
+        />
+      )}
       <section className="border-b border-border pb-5">
         <h3 className="mb-4 flex items-center gap-2 text-xs font-semibold">
           <ShieldCheck className="size-3.5" aria-hidden="true" />
