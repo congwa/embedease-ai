@@ -41,8 +41,12 @@ import type { Product } from "@/types/product";
  *   - payload: `{ items: Product[] }`
  *   - 用途：工具检索/解析出的商品列表。前端可在 assistant message 下渲染商品卡片。
  *
+ * - `assistant.citations`：
+ *   - payload: `{ items: ChatCitation[] }`
+ *   - 仅使用服务端登记的引用，正文中的标号不会自行生成访问链接。
+ *
  * - `assistant.final`：
- *   - payload: `{ content: string; reasoning?: string | null; products?: Product[] | null }`
+ *   - payload: `{ content: string; reasoning?: string | null; products?: Product[] | null; citations?: ChatCitation[] }`
  *   - 用途：最终态（流结束前必出）。前端可用它纠正最终 content/products，并把 isStreaming=false。
  *
  * - `tool.start` / `tool.end`（可选）：
@@ -138,7 +142,7 @@ export type ToolCallEventType = "tool.start" | "tool.end";
 /**
  * 数据事件：可能在 LLM 调用内部或工具执行时产生
  */
-export type DataEventType = "assistant.products" | "assistant.todos" | "context.summarized";
+export type DataEventType = "assistant.products" | "assistant.todos" | "assistant.citations" | "context.summarized";
 
 /**
  * 后处理事件：流末尾的后处理操作
@@ -230,7 +234,7 @@ export function isToolCallEvent(type: string): type is ToolCallEventType {
 
 /** 判断是否为数据事件 */
 export function isDataEvent(type: string): type is DataEventType {
-  return ["assistant.products", "assistant.todos", "context.summarized"].includes(type);
+  return ["assistant.products", "assistant.todos", "assistant.citations", "context.summarized"].includes(type);
 }
 
 // ==================== 兼容旧代码的类型别名 ====================
@@ -264,7 +268,19 @@ export interface TodosPayload {
   todos: TodoItem[];
 }
 
+/** 当前消息的知识库来源。签名地址仅在内存中使用，历史加载时由后端重新签发。 */
+export interface ChatCitation {
+  label: string;
+  title: string;
+  excerpt?: string | null;
+  source_url?: string | null;
+  source_updated?: boolean;
+  deleted?: boolean;
+  notice?: string;
+}
+
 export interface FinalPayload {
+  citations?: ChatCitation[];
   content: string;
   reasoning?: string | null;
   products?: Product[] | null;
@@ -455,6 +471,7 @@ export type ChatEventPayload =
   | MetaStartPayload
   | TextDeltaPayload
   | ProductsPayload
+  | { items: ChatCitation[] }
   | TodosPayload
   | FinalPayload
   | ToolStartPayload
@@ -491,6 +508,7 @@ export interface ChatEventBase {
 export type ChatEvent =
   // ========== 非 LLM 调用内部事件 ==========
   | (ChatEventBase & { type: "meta.start"; payload: MetaStartPayload })
+  | (ChatEventBase & { type: "assistant.citations"; payload: { items: ChatCitation[] } })
   | (ChatEventBase & { type: "assistant.final"; payload: FinalPayload })
   | (ChatEventBase & { type: "llm.call.start"; payload: LlmCallStartPayload })
   | (ChatEventBase & { type: "llm.call.end"; payload: LlmCallEndPayload })

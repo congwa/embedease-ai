@@ -65,7 +65,8 @@ class ComplaintHandoffService:
             requested_by=requested_by,
             extra_summary=handoff_summary,
         )
-        if ticket.status not in {"handoff_pending", "handed_off"}:
+        # 审查已写入 pending 时仍需将完整交接摘要落库，否则刷新工作台会丢失已查资料。
+        if ticket.status != "handed_off":
             ticket = await self.ticket_service.mark_handoff_pending(
                 ticket,
                 handoff_reason=handoff_reason,
@@ -352,7 +353,21 @@ class ComplaintHandoffService:
         }
 
         if ticket.handoff_summary:
-            summary.update(dict(ticket.handoff_summary))
+            summary = {**ticket.handoff_summary, **summary}
         if extra_summary:
             summary.update(extra_summary)
+        # 客户在收到条款后另发“转人工”，复用同一工单最近一次查询，不向访客重新签发。
+        if not summary.get("evidence"):
+            for task in reversed(recent_tasks):
+                payload = task.output_payload or {}
+                if payload.get("evidence"):
+                    summary["evidence"] = payload["evidence"]
+                    pending = [
+                        *summary.get("pending_checks", []), *payload.get("pending_checks", [])
+                    ]
+                    summary["pending_checks"] = [
+                        check for check in dict.fromkeys(pending)
+                        if check != "补充订单号" or not summary["slot_data"].get("order_id")
+                    ]
+                    break
         return summary

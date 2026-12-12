@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 普通聊天与客诉支持按 Agent 配置[模型临时故障恢复](docs/model-fallback.md)。每轮最多切换一次，开始输出或调用工具后停止切换。管理页显示当前可用候选，保存时保留其他中间件配置。
 
 - 知识库文档上传、版本化入库、重建与删除流程，以及带出处的检索和原文引用能力。
+- [客诉政策核验](docs/complaint-evidence.md)支持延迟发货赔付条款引用、补单号和带依据转人工。主站与嵌入组件可查看原文，客服工作台显示已查资料和待核实事项。
 - 聊天并发上限 `CHAT_MAX_CONCURRENT_RUNS`（默认 16）；同会话重复请求返回 409，超过并发配置返回 503。
 - 多 Agent 并发说明及基于一次性 SQLite 的独立验证脚本。
 - GitHub Actions 在 PR 和主分支推送时并行验证前后端，可手动运行同一套检查。

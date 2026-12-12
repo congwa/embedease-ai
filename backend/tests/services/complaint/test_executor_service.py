@@ -93,7 +93,7 @@ class TestExecutorService:
         assert "订单号" in result.content
 
     @pytest.mark.anyio
-    async def test_resolution_with_order_id_completes_task(self):
+    async def test_resolution_with_order_id_keeps_task_open(self):
         """测试 resolution 在有订单号时会给出推进型回复（LLM 不可用降级为规则模板）。"""
         service = ExecutorService(MagicMock())
         ticket = build_ticket()
@@ -113,7 +113,8 @@ class TestExecutorService:
                 last_user_message="订单号 12345678 一直没发货",
             )
 
-        assert result.task_completed is True
+        assert result.task_completed is False
+        assert result.pending_checks
         assert "12345678" in result.content
         assert result.handoff_recommended is False
 

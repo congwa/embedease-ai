@@ -153,11 +153,18 @@ async def create_agent(
         response_format=data.response_format,
         status=data.status,
         is_default=data.is_default,
+        role_tag=data.role_tag,
+        business_domain=data.business_domain,
+        knowledge_scope=data.knowledge_scope,
+        skill_bundle_ids=data.skill_bundle_ids,
+        review_schema_name=data.review_schema_name,
+        handoff_rules=data.handoff_rules,
     )
 
     db.add(agent)
     await db.flush()
     await db.refresh(agent)
+    await db.refresh(agent, attribute_names=["knowledge_config"])
 
     logger.info("创建 Agent", agent_id=agent.id, name=agent.name, type=agent.type)
     return AgentResponse.model_validate(agent)

@@ -181,6 +181,9 @@ export function ChatContent({ isHumanMode = false, wsConnected = false, wsSendMe
         );
 
       case "complaint.event":
+        // 阶段进度由状态栏呈现，消息区只保留需要客户关注的变化。
+        if (!["secondary_issue_detected", "review_rejected", "handoff_requested", "blocked"]
+          .includes(item.eventType)) return null;
         return (
           <Message
             key={item.id}

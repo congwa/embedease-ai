@@ -11,12 +11,10 @@ import {
   createChatStreamClient,
   createTimelineManager,
   type IChatStreamClient,
-  type ITimelineManager,
 } from "@/lib/chat-adapter";
 import {
   type TimelineState,
   type TimelineItem,
-  createInitialState,
   historyToTimeline,
 } from "@/lib/timeline-utils";
 import { useUserStore } from "./user-store";
@@ -95,6 +93,7 @@ export const useChatStore = create<ChatState>()(
           id: msg.id,
           role: msg.role as "user" | "assistant" | "system",
           content: msg.content,
+          extra_metadata: { citations: msg.extra_metadata?.citations },
           products: msg.products ? JSON.parse(msg.products) : undefined,
         }));
         
@@ -131,6 +130,7 @@ export const useChatStore = create<ChatState>()(
           id: msg.id,
           role: msg.role as "user" | "assistant" | "system",
           content: msg.content,
+          extra_metadata: { citations: msg.extra_metadata?.citations },
           products: msg.products ? JSON.parse(msg.products) : undefined,
         }));
         
