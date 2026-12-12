@@ -6,12 +6,11 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.schemas.system_config import (
     ConfigTestResponse,
-    ProviderPresetsResponse,
     ProviderPreset,
+    ProviderPresetsResponse,
     SystemConfigReadMasked,
 )
 
@@ -174,12 +173,9 @@ class TestGetProviderPresetsAsync:
     async def test_get_provider_presets(self):
         """测试获取提供商预设"""
         from app.routers.system_config import get_provider_presets
-        
-        mock_db = MagicMock()
-        
+
         with patch("app.routers.system_config.SystemConfigService") as MockService:
-            mock_service = MockService.return_value
-            mock_service.get_provider_presets = MagicMock(
+            MockService.get_provider_presets = MagicMock(
                 return_value=ProviderPresetsResponse(
                     items=[
                         ProviderPreset(
@@ -194,7 +190,7 @@ class TestGetProviderPresetsAsync:
                 )
             )
             
-            result = await get_provider_presets(db=mock_db)
+            result = await get_provider_presets()
             
             assert len(result.items) == 1
             assert result.items[0].id == "test"
@@ -251,7 +247,6 @@ class TestTestConfigAsync:
         from app.routers.system_config import test_config
         from app.schemas.system_config import ConfigTestRequest
         
-        mock_db = MagicMock()
         data = ConfigTestRequest(
             provider="siliconflow",
             api_key="sk-test",
@@ -259,8 +254,7 @@ class TestTestConfigAsync:
         )
         
         with patch("app.routers.system_config.SystemConfigService") as MockService:
-            mock_service = MockService.return_value
-            mock_service.test_config = AsyncMock(
+            MockService.test_config = AsyncMock(
                 return_value=ConfigTestResponse(
                     success=True,
                     message="连接成功",
@@ -268,11 +262,11 @@ class TestTestConfigAsync:
                 )
             )
             
-            result = await test_config(data=data, db=mock_db)
+            result = await test_config(data=data)
             
             assert result.success is True
             assert "成功" in result.message
-            mock_service.test_config.assert_called_once_with(data)
+            MockService.test_config.assert_awaited_once_with(data)
 
     @pytest.mark.anyio
     async def test_test_config_failure(self):
@@ -280,7 +274,6 @@ class TestTestConfigAsync:
         from app.routers.system_config import test_config
         from app.schemas.system_config import ConfigTestRequest
         
-        mock_db = MagicMock()
         data = ConfigTestRequest(
             provider="siliconflow",
             api_key="invalid-key",
@@ -288,15 +281,14 @@ class TestTestConfigAsync:
         )
         
         with patch("app.routers.system_config.SystemConfigService") as MockService:
-            mock_service = MockService.return_value
-            mock_service.test_config = AsyncMock(
+            MockService.test_config = AsyncMock(
                 return_value=ConfigTestResponse(
                     success=False,
                     message="API Key 无效",
                 )
             )
             
-            result = await test_config(data=data, db=mock_db)
+            result = await test_config(data=data)
             
             assert result.success is False
             assert "无效" in result.message

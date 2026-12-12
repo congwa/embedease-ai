@@ -9,7 +9,6 @@ from app.schemas.skill import (
     SkillCreate,
     SkillGenerateResponse,
     SkillListResponse,
-    SkillRead,
     SkillType,
 )
 
@@ -269,8 +268,6 @@ class TestGenerateSkillEndpoint:
         from app.routers.skills import generate_skill
         from app.schemas.skill import SkillGenerateRequest
 
-        mock_db = MagicMock()
-
         mock_response = SkillGenerateResponse(
             skill=SkillCreate(
                 name="生成的技能",
@@ -288,10 +285,10 @@ class TestGenerateSkillEndpoint:
             data = SkillGenerateRequest(
                 description="我需要一个帮助用户对比多个商品的专业技能，能够分析商品的优劣势并给出推荐"
             )
-            result = await generate_skill(data=data, db=mock_db)
+            result = await generate_skill(data=data)
 
             assert result.confidence == 0.85
-            mock_generator.generate.assert_called_once()
+            mock_generator.generate.assert_awaited_once_with(data)
 
 
 class TestSystemSkillsEndpoint:
