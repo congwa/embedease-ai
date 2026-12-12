@@ -50,8 +50,18 @@ jobs:
         run: |
           git diff --relative --name-only --diff-filter=ACMRT -z "$BASE_SHA" HEAD -- '*.py' '*.pyi' |
             xargs -0 -r uv run --locked ruff check --output-format=github --
-      - name: Run offline test suite
-        run: uv run --locked pytest tests/ -q -rs -o addopts="" -o log_cli=false
+      - name: Run offline tests with SQLite and a local PostgreSQL test instance
+        run: |
+          # 使用托管运行器自带的数据库。仅允许当前用户经私有 Unix socket 连接。
+          pg_bin=/usr/lib/postgresql/16/bin
+          pg_dir=$(mktemp -d "$RUNNER_TEMP/pg.XXXXXXXX")
+          "$pg_bin/initdb" -D "$pg_dir/data" --auth-local=trust --auth-host=reject --no-locale -E UTF8
+          "$pg_bin/pg_ctl" -D "$pg_dir/data" -l "$pg_dir/server.log" -w start \
+            -o "-c listen_addresses='' -k $pg_dir"
+          trap '"$pg_bin/pg_ctl" -D "$pg_dir/data" -m fast -w stop' EXIT
+          export CHECKPOINT_TEST_POSTGRES_DSN="postgresql:///postgres?host=$pg_dir"
+          "$pg_bin/psql" "$CHECKPOINT_TEST_POSTGRES_DSN" -X -v ON_ERROR_STOP=1 -c 'SELECT version()'
+          uv run --locked pytest tests/ -q -rs -o addopts="" -o log_cli=false
       - name: Verify product search and chat concurrency
         run: |
           uv run --locked python scripts/verify_product_stability.py

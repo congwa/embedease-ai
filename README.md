@@ -738,10 +738,12 @@ pnpm lint              # 前端
 
 | 任务 | 环境 | 每次运行的检查 |
 | --- | --- | --- |
-| `backend` | Python 3.13、uv 0.13.13 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
+| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
 | `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
 
 Ruff 和 ESLint 检查改动文件的全文。PR 比较目标分支与模拟合并结果，推送比较推送前后，手动运行比较所选提交与第一父提交。仓库仍有历史 lint 错误，修改旧文件时需一并处理该文件的报错。
+
+CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#postgresql) 启动一次性测试实例，只监听临时目录中的 Unix 套接字。通过 `CHECKPOINT_TEST_POSTGRES_DSN` 为检查点测试提供独立数据库。普通测试继续使用 SQLite。本地需要跑 PostgreSQL 回归时，将该变量指向专用测试库。
 
 本地复现请在独立的干净检出中执行。后端的集成测试会读取 `backend/.env`，未配置真实模型时会自动跳过相应用例并打印原因。
 
