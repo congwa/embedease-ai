@@ -20,6 +20,7 @@ from app.models.crawler import CrawlPage, CrawlSite, CrawlTask, CrawlTaskStatus
 from app.models.message import Message
 from app.models.product import Product
 from app.models.user import User
+from app.routers.agent_costs import router as agent_cost_router
 from app.schemas.admin import (
     AgentStatsInfo,
     ConversationListItem,
@@ -34,6 +35,7 @@ from app.services.crawler import crawler_config_service
 
 logger = get_logger("router.admin")
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
+router.include_router(agent_cost_router)
 
 
 # ========== Settings API ==========

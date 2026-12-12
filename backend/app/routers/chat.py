@@ -29,6 +29,7 @@ from app.services.agent.core.config import (
     get_or_create_default_agent,
 )
 from app.services.agent.middleware.handoff_facts import handoff_user_metadata
+from app.services.agent_costs import meter_stream
 from app.services.chat_runs import chat_run_coordinator
 from app.services.chat_stream_adapter import (
     get_agent_service,
@@ -305,7 +306,7 @@ async def _chat(request_data: ChatRequest, request: Request):
             yield encode_sse({"type": "error", "payload": {"message": "本轮处理失败，请稍后重试"}})
 
     return StreamingResponse(
-        event_generator(),
+        meter_stream(agent_id, event_generator()),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     LLM_BASE_URL: str = "https://api.siliconflow.cn/v1"  # API Base URL
     LLM_CHAT_MODEL: str = "moonshotai/Kimi-K2-Thinking"  # 聊天模型 ID
 
+    # 配置成本报表读者后才采集其授权 Agent。单价按每百万输入、输出 token 填写。
+    AGENT_COST_READERS: str = Field(default="", repr=False, exclude=True)
+    AGENT_COST_PRICES: str = Field(default="", repr=False, exclude=True)
+    AGENT_COST_STREAM_USAGE_PROVIDERS: list[str] = Field(default_factory=list)
+
     # ========== Embeddings 配置 ==========
     # Embeddings 提供商设置（可以与 LLM 不同）
     EMBEDDING_PROVIDER: str = "siliconflow"  # Embedding 提供商
