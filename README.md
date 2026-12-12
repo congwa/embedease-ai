@@ -24,6 +24,7 @@
 
 <div align="center">
 
+[![CI](https://github.com/congwa/embedease-ai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/congwa/embedease-ai/actions/workflows/ci.yml)
 [![Docker](https://img.shields.io/badge/Docker-Ready-blue?logo=docker)](https://www.docker.com/)
 [![Python](https://img.shields.io/badge/Python-3.13-green?logo=python)](https://www.python.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black?logo=next.js)](https://nextjs.org/)
@@ -730,6 +731,37 @@ uv run python scripts/import_products.py
 # 代码检查
 uv run ruff check .    # 后端
 pnpm lint              # 前端
+```
+
+### 持续集成
+
+[GitHub Actions](.github/workflows/ci.yml) 在提交到 `main` 的 PR 和 `main` 推送时并行运行以下检查，也可在 Actions 中选择分支手动运行。工作流只读仓库，不需要模型密钥。公开仓库使用[标准 Ubuntu 托管运行器](https://docs.github.com/en/billing/concepts/product-billing/github-actions)，不产生运行器计算费用。
+
+| 任务 | 环境 | 每次运行的检查 |
+| --- | --- | --- |
+| `backend` | Python 3.13、uv 0.13.13、SQLite、PostgreSQL 16 | 锁文件、依赖一致性、完整 pytest 目录、商品稳定性和聊天并发脚本 |
+| `frontend` | Node.js 24、pnpm 10.34.9 | 冻结锁文件安装、两个 SDK 构建、聊天时间线回归脚本、Next.js 类型检查与构建、嵌入组件构建 |
+
+Ruff 和 ESLint 检查改动文件的全文。PR 比较目标分支与模拟合并结果，推送比较推送前后，手动运行比较所选提交与第一父提交。仓库仍有历史 lint 错误，修改旧文件时需一并处理该文件的报错。
+
+CI 使用[运行器预装的 PostgreSQL](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md#postgresql) 启动一次性测试实例，只监听临时目录中的 Unix 套接字。通过 `CHECKPOINT_TEST_POSTGRES_DSN` 为检查点测试提供独立数据库。普通测试继续使用 SQLite。本地需要跑 PostgreSQL 回归时，将该变量指向专用测试库。
+
+本地复现请在独立的干净检出中执行。后端的集成测试会读取 `backend/.env`，未配置真实模型时会自动跳过相应用例并打印原因。
+
+```bash
+cd backend
+uv sync --locked --python 3.13
+uv pip check --python .venv/bin/python
+uv run --locked pytest tests/ -q -rs -o addopts="" -o log_cli=false
+uv run --locked python scripts/verify_product_stability.py
+uv run --locked python scripts/verify_chat_concurrency.py
+
+cd ../frontend
+pnpm install --frozen-lockfile
+pnpm build:packages
+for test_script in scripts/verify-*-timeline.ts; do pnpm exec tsx "$test_script"; done
+pnpm build
+pnpm build:embed
 ```
 
 ### 构建嵌入式组件
