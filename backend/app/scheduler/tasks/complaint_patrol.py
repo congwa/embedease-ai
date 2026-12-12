@@ -6,11 +6,15 @@
 
 from __future__ import annotations
 
+from sqlalchemy import update
+
 from app.core.config import settings
 from app.core.database import get_db_context
 from app.core.logging import get_logger
+from app.models.complaint_approval import OPEN, ComplaintApproval
 from app.scheduler.tasks.base import BaseTask, ScheduleType, TaskResult, TaskSchedule
 from app.schemas.websocket import WSAction, WSRole
+from app.services.complaint.approval_scope import now_utc
 from app.services.complaint.patrol_service import PatrolService
 from app.services.websocket.handlers.base import build_server_message
 from app.services.websocket.manager import ws_manager
@@ -60,6 +64,15 @@ class ComplaintPatrolTask(BaseTask):
         """
         if not settings.COMPLAINT_PATROL_ENABLED:
             return TaskResult.skipped("客诉巡查任务未启用")
+
+        # 过期清理单独提交，避免巡查拿着审批锁再等待工单锁。
+        if settings.COMPLAINT_APPROVAL_OPERATORS:
+            async with get_db_context() as session:
+                await session.execute(
+                    update(ComplaintApproval)
+                    .where(ComplaintApproval.status.in_(OPEN), ComplaintApproval.expires_at <= now_utc())
+                    .values(status="expired", lease_id=None, lease_until=None)
+                )
 
         async with get_db_context() as session:
             service = PatrolService(session)

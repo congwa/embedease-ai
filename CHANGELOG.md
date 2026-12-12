@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- 客服工作台可按需启用[双人审批](docs/complaint-approvals.md)，逐条核对延迟发货的物流与补偿询问，支持改语气、驳回、断点恢复和重复发送保护。
 - 后端升级至 LangChain 1.6.0、LangGraph 1.3.3，更新模型适配器和检查点依赖。新增[升级说明和功能规划](docs/langchain-1.6-roadmap.md)及商品工具搜索对照脚本。
 
 ### Fixed

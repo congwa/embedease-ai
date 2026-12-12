@@ -71,6 +71,10 @@ GET    /api/v1/conversations/{id}         # 获取会话详情
 DELETE /api/v1/conversations/{id}         # 删除会话
 ```
 
+### 客诉跟进审批
+
+[坐席授权、审批接口与故障恢复](../docs/complaint-approvals.md)说明如何启用逐项审批。默认关闭，批准和聊天消息在同一事务内落库。
+
 ### 聊天
 
 ```

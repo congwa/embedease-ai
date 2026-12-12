@@ -13,7 +13,7 @@ from app.core.database import init_db
 from app.core.errors import AppError, create_error_response
 from app.core.logging import logger
 from app.core.models_dev import get_model_profile
-from app.routers import admin, chat, conversations, crawler, support, users, ws
+from app.routers import admin, chat, complaint_approvals, conversations, crawler, support, users, ws
 from app.routers import health as health_router
 from app.routers import ocr as ocr_router
 from app.routers import prompts as prompts_router
@@ -354,6 +354,7 @@ app.include_router(chat.router)
 app.include_router(conversations.router)
 app.include_router(crawler.router)
 app.include_router(support.router)
+app.include_router(complaint_approvals.router)
 app.include_router(users.router)
 app.include_router(ws.router)
 app.include_router(scheduler_router)

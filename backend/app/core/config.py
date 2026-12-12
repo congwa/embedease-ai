@@ -275,6 +275,9 @@ class Settings(BaseSettings):
     COMPLAINT_PATROL_HANDOFF_PENDING_TIMEOUT_MINUTES: int = 10
     COMPLAINT_PATROL_HANDOFF_REMINDER_COOLDOWN_MINUTES: int = 30
     COMPLAINT_PATROL_REWORK_LIMIT: int = 3
+    # 专用于外发审批的坐席、令牌摘要和 Agent 范围。空配置关闭审批入口。
+    COMPLAINT_APPROVAL_OPERATORS: str = Field(default="", repr=False, exclude=True)
+    COMPLAINT_APPROVAL_TTL_MINUTES: int = Field(default=30, ge=1, le=1440)
     COMPLAINT_SCORE_SNAPSHOT_ENABLED: bool = True
     COMPLAINT_SCORE_SNAPSHOT_CRON: str = "30 2 * * *"
     COMPLAINT_SCORE_SNAPSHOT_RUN_ON_START: bool = False

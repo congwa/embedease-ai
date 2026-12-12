@@ -37,6 +37,8 @@ from app.services.agent.core.config import AgentConfigLoader
 from app.services.agent.tools.complaint.case_sop_search import create_complaint_case_sop_search_tool
 from app.services.agent.tools.complaint.faq_search import create_complaint_faq_search_tool
 from app.services.agent.tools.complaint.policy_search import create_complaint_policy_search_tool
+from app.services.complaint.approval_access import ApprovalOperator
+from app.services.complaint.approval_scope import load_scope
 from app.services.complaint.evidence import record_tool_result, review_evidence
 from app.services.complaint.planner_service import PlannerService
 from app.services.knowledge.rag.citations import history_metadata
@@ -189,6 +191,22 @@ async def test_order_followup_policy_citation_and_handoff(case):
         history = await history_metadata(db, messages[0])
         assert history["citations"][0]["source_updated"]
         assert history["citations"][0]["excerpt"] is None
+
+
+async def test_approved_evidence_enables_followup(case):
+    """真实聊天创建任务、审查通过后才向该 Agent 的工作台开放两种跟进。"""
+    await send("一直没发货，能赔多少？")
+    operator = ApprovalOperator(
+        name="support", sha256="0" * 64, agent_ids=[case.agent_id], permissions=["propose"]
+    )
+    async with get_db_context() as db:
+        ticket = (await db.scalars(select(ComplaintTicket))).one()
+        scope = await load_scope(db, ticket.id, operator)
+        assert set(scope.options) == {"logistics_check", "compensation_review"}
+
+    await send("转人工")
+    async with get_db_context() as db:
+        assert not (await load_scope(db, ticket.id, operator)).options
 
 
 async def test_policy_without_hit_or_with_failed_lookup(case):

@@ -7,6 +7,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.complaint_approval import ComplaintApproval
 from app.models.message import Message
 from app.repositories.base import BaseRepository
 
@@ -264,12 +265,18 @@ class MessageRepository(BaseRepository[Message]):
             operator: 操作人（客服 ID）
             
         Returns:
-            更新后的消息，如果消息不存在或已撤回则返回 None
+            更新后的消息，如果消息不存在、已撤回或通过审批发送则返回 None
         """
         message = await self.get_by_id(message_id)
         if not message or message.is_withdrawn:
             return None
         
+        # 审批只对确认过的文案生效，不允许经普通客服编辑入口替换。
+        if message.role == "human_agent" and await self.session.scalar(
+            select(ComplaintApproval.id).where(ComplaintApproval.message_id == message_id)
+        ):
+            return None
+
         now = datetime.now()
         # 首次编辑时保存原始内容
         if not message.is_edited:
