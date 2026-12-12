@@ -364,10 +364,8 @@ class LoggingMiddleware(AgentMiddleware):
             logger.error(
                 "LLM 调用失败",
                 llm_call_id=llm_call_id,
-                error=str(e),
                 error_type=type(e).__name__,
                 elapsed_ms=elapsed_ms,
-                exc_info=True,
             )
             raise
 

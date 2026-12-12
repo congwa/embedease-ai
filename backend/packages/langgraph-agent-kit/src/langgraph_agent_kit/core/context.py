@@ -59,6 +59,8 @@ class ChatContext(BaseModel):
     rag_sources: dict[str, Any] = Field(default_factory=dict, exclude=True, repr=False)
     rag_context_chars: int = 0
     response_latency_ms: int | None = None
+    # 本轮模型调用共享的单调时钟截止时间，不能传给工具参数或写入检查点。
+    model_deadline: float | None = Field(default=None, exclude=True, repr=False)
 
     # 中间件实例会被缓存的 Agent 共享；可变运行状态必须保存在本轮 context。
     _sync_tool_lock: Any = PrivateAttr(default_factory=threading.Lock)

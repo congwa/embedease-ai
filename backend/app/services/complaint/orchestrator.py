@@ -17,6 +17,7 @@ from langgraph_agent_kit import make_event
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.core.model_fallback import ModelTurn, build_chat_models, fallback_enabled
 from app.models.complaint_review import ComplaintReview
 from app.models.complaint_task import ComplaintTask
 from app.models.complaint_ticket import ComplaintTicket
@@ -77,6 +78,7 @@ class PreparedComplaintRun:
     triage_result: ComplaintTriageResult
     planner_decision: PlannerDecision
     executor_task: ComplaintTask
+    model_turn: ModelTurn | None = field(default=None, repr=False)
     pre_stream_events: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -116,6 +118,7 @@ class ComplaintConversationOrchestrator:
             session: 当前业务请求使用的数据库会话。
         """
         self.session = session
+        self.agent_config = agent_config
         self._running_task_id: str | None = None
         self.conversation_repo = ConversationRepository(session)
         self.ticket_repo = ComplaintTicketRepository(session)
@@ -255,11 +258,29 @@ class ComplaintConversationOrchestrator:
         plan_task = await self.task_service.start_task(plan_task)
         pre_stream_events.append(self._build_task_event("complaint.task.started", plan_task))
 
+        # 只在已开启的 Agent 上读取主备模型配置，复用当前事务，模型等待时不占用连接。
+        llm_config = None
+        if fallback_enabled(self.agent_config):
+            from app.services.system_config import get_effective_llm_config
+
+            llm_config = await get_effective_llm_config(self.session)
+
         # 先提交 triage 和 plan 任务，模型等待期间归还连接并释放 SQLite 写锁。
         # Session 工厂使用 expire_on_commit=False，已加载快照仍可用于提示词。
         await self.session.commit()
         self._running_task_id = plan_task.id
+        model_turn = None
+        if llm_config is not None:
+            try:
+                primary, alternate = build_chat_models(self.agent_config, llm_config)
+                model_turn = ModelTurn(primary, alternate)
+            except Exception as exc:
+                # 无法构造数据库指定的客户端时走规则，引导用户补充信息，不能改向环境变量网关发送工单。
+                model_turn = ModelTurn(None, None)
+                logger.warning("客诉模型初始化失败", error_type=type(exc).__name__)
+
         planner_decision = await self.planner_service.plan(
+            model_turn=model_turn,
             ticket=ticket,
             triage_result=triage_result,
             last_user_message=user_message,
@@ -317,6 +338,7 @@ class ComplaintConversationOrchestrator:
             triage_result=triage_result,
             planner_decision=planner_decision,
             executor_task=executor_task,
+            model_turn=model_turn,
             pre_stream_events=pre_stream_events,
         )
 
@@ -333,6 +355,7 @@ class ComplaintConversationOrchestrator:
         await self.session.commit()
         self._running_task_id = executor_task.id
         executor_result = await self.executor_service.execute(
+            model_turn=prepared.model_turn,
             ticket=ticket,
             triage_result=prepared.triage_result,
             planner_decision=prepared.planner_decision,

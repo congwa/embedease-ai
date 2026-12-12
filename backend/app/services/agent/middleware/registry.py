@@ -8,7 +8,9 @@
 
     # 基于 Agent 配置（推荐）
     from app.schemas.agent import AgentConfig
-    middlewares = build_middlewares_for_agent(config, model)
+    from app.core.model_fallback import build_chat_models
+    model, alternate = build_chat_models(config)
+    middlewares = build_middlewares_for_agent(config, model, alternate=alternate)
 
 扩展方式：
     在 _get_middleware_specs() 中添加新的 MiddlewareSpec 即可
@@ -20,8 +22,18 @@ from typing import TYPE_CHECKING, Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.services.agent.middleware.model_fallback import SelectiveModelFallback
 
 logger = get_logger("middleware.registry")
+
+# 主备模式下工具层也限制为已知只读查询。新增写工具的回执不明时不能自动重复执行。
+_READ_ONLY_TOOLS = [
+    "search_products", "get_product_details", "compare_products", "filter_by_price",
+    "list_products_by_attribute", "list_all_categories", "get_category_overview",
+    "list_products_by_category", "suggest_related_categories", "find_similar_products",
+    "list_featured_products", "get_product_purchase_links", "kb_search",
+    "complaint_faq_search", "complaint_policy_search", "complaint_case_sop_search",
+]
 
 
 @dataclass
@@ -80,7 +92,7 @@ class MiddlewareSpec:
 # ──────┴──────────────────────────┴────────────────────
 
 
-def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
+def _get_middleware_specs(model: Any, alternate: Any = None) -> list[MiddlewareSpec]:
     """获取中间件规格列表
 
     Args:
@@ -148,6 +160,7 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     def _build_pii_middlewares():
         """构建 PII 检测中间件列表（支持多规则）"""
         import json
+
         from langchain.agents.middleware.pii import PIIMiddleware
 
         middlewares = []
@@ -234,21 +247,6 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
             on_failure=settings.AGENT_MODEL_RETRY_ON_FAILURE,
         )
 
-    def _build_model_fallback_middleware():
-        """构建模型降级中间件"""
-        import json
-        from langchain.agents.middleware.model_fallback import ModelFallbackMiddleware
-
-        try:
-            models = json.loads(settings.AGENT_MODEL_FALLBACK_MODELS)
-        except (json.JSONDecodeError, TypeError):
-            models = []
-
-        if not models:
-            return None
-
-        return ModelFallbackMiddleware(*models)
-
     def _build_model_call_limit_middleware():
         """构建模型调用限制中间件"""
         from langchain.agents.middleware.model_call_limit import ModelCallLimitMiddleware
@@ -268,9 +266,10 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     def _build_context_editing_middleware():
         """构建上下文编辑中间件"""
         import json
+
         from langchain.agents.middleware.context_editing import (
-            ContextEditingMiddleware,
             ClearToolUsesEdit,
+            ContextEditingMiddleware,
         )
 
         try:
@@ -323,15 +322,15 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
         MiddlewareSpec(
             name="ModelRetry",
             order=25,
-            enabled=settings.AGENT_MODEL_RETRY_ENABLED,
+            enabled=alternate is None and settings.AGENT_MODEL_RETRY_ENABLED,
             factory=_build_model_retry_middleware,
         ),
-        # Order 26: 模型降级（在模型重试之后）
+        # Order 26: 主备客户端关闭 SDK 重试，不能再叠加模型重试。
         MiddlewareSpec(
             name="ModelFallback",
             order=26,
-            enabled=settings.AGENT_MODEL_FALLBACK_ENABLED,
-            factory=_build_model_fallback_middleware,
+            enabled=alternate is not None,
+            factory=lambda: SelectiveModelFallback(alternate),
         ),
         # Order 27: 模型调用限制（在模型降级之后）
         MiddlewareSpec(
@@ -381,6 +380,7 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
             order=70,
             enabled=settings.AGENT_TOOL_RETRY_ENABLED,
             factory=lambda: ToolRetryMiddleware(
+                tools=_READ_ONLY_TOOLS if alternate is not None else None,
                 max_retries=settings.AGENT_TOOL_RETRY_MAX_RETRIES,
                 backoff_factor=settings.AGENT_TOOL_RETRY_BACKOFF_FACTOR,
                 initial_delay=settings.AGENT_TOOL_RETRY_INITIAL_DELAY,
@@ -418,7 +418,7 @@ def _get_middleware_specs(model: Any) -> list[MiddlewareSpec]:
     ]
 
 
-def build_middlewares(model: Any) -> list[Any]:
+def build_middlewares(model: Any, *, alternate: Any = None) -> list[Any]:
     """构建中间件链（对外接口）
 
     Args:
@@ -427,7 +427,7 @@ def build_middlewares(model: Any) -> list[Any]:
     Returns:
         中间件实例列表（按 order 排序）
     """
-    specs = _get_middleware_specs(model)
+    specs = _get_middleware_specs(model, alternate)
     middlewares: list[Any] = []
 
     for spec in sorted(specs, key=lambda s: s.order):
@@ -447,7 +447,7 @@ def build_middlewares(model: Any) -> list[Any]:
     return middlewares
 
 
-def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
+def build_middlewares_for_agent(config: "AgentConfig", model: Any, *, alternate: Any = None) -> list[Any]:
     """根据 Agent 配置构建中间件链
 
     支持 Agent 级别的中间件配置：
@@ -508,6 +508,7 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 15: PII 检测（支持多规则）
     if _is_enabled("pii_enabled", "AGENT_PII_ENABLED"):
         import json
+
         from langchain.agents.middleware.pii import PIIMiddleware
 
         # 获取规则（优先 Agent 配置，fallback 到全局默认）
@@ -549,7 +550,7 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     logger.debug("✓ ResponseSanitization (order=20)", agent_id=config.agent_id)
 
     # Order 25: 模型重试（支持 Agent 级配置）
-    if _is_enabled("model_retry_enabled", "AGENT_MODEL_RETRY_ENABLED"):
+    if alternate is None and _is_enabled("model_retry_enabled", "AGENT_MODEL_RETRY_ENABLED"):
         from langchain.agents.middleware.model_retry import ModelRetryMiddleware
 
         middlewares.append(ModelRetryMiddleware(
@@ -562,21 +563,10 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
         ))
         logger.debug("✓ ModelRetry (order=25)", agent_id=config.agent_id)
 
-    # Order 26: 模型降级（支持 Agent 级配置）
-    if _is_enabled("model_fallback_enabled", "AGENT_MODEL_FALLBACK_ENABLED"):
-        import json
-        from langchain.agents.middleware.model_fallback import ModelFallbackMiddleware
-
-        fallback_models = _get("model_fallback_models", None)
-        if fallback_models is None:
-            try:
-                fallback_models = json.loads(settings.AGENT_MODEL_FALLBACK_MODELS)
-            except (json.JSONDecodeError, TypeError):
-                fallback_models = []
-
-        if fallback_models:
-            middlewares.append(ModelFallbackMiddleware(*fallback_models))
-            logger.debug(f"✓ ModelFallback (order=26, models={len(fallback_models)})", agent_id=config.agent_id)
+    # Order 26: 只绑定经过提供商和重试预算校验的备用客户端。
+    if alternate is not None:
+        middlewares.append(SelectiveModelFallback(alternate))
+        logger.debug("✓ ModelFallback (order=26)", agent_id=config.agent_id)
 
     # Order 27: 模型调用限制（支持 Agent 级配置）
     if _is_enabled("model_call_limit_enabled", "AGENT_MODEL_CALL_LIMIT_ENABLED"):
@@ -634,6 +624,7 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 70: 工具重试
     if _is_enabled("tool_retry_enabled", "AGENT_TOOL_RETRY_ENABLED"):
         middlewares.append(ToolRetryMiddleware(
+            tools=_READ_ONLY_TOOLS if alternate is not None else None,
             max_retries=settings.AGENT_TOOL_RETRY_MAX_RETRIES,
             backoff_factor=settings.AGENT_TOOL_RETRY_BACKOFF_FACTOR,
             initial_delay=settings.AGENT_TOOL_RETRY_INITIAL_DELAY,
@@ -655,9 +646,10 @@ def build_middlewares_for_agent(config: "AgentConfig", model: Any) -> list[Any]:
     # Order 84: 上下文编辑（支持 Agent 级配置）
     if _is_enabled("context_editing_enabled", "AGENT_CONTEXT_EDITING_ENABLED"):
         import json
+
         from langchain.agents.middleware.context_editing import (
-            ContextEditingMiddleware,
             ClearToolUsesEdit,
+            ContextEditingMiddleware,
         )
 
         exclude_tools = _get("context_editing_exclude_tools", None)

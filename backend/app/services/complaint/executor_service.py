@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
+from app.core.model_fallback import ModelTurn
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.agent import AgentConfig
 from app.schemas.complaint import ComplaintTriageResult, ExecutorResult, PlannerDecision
@@ -49,6 +50,7 @@ class ExecutorService:
         triage_result: ComplaintTriageResult,
         planner_decision: PlannerDecision,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
     ) -> ExecutorResult:
         """执行当前轮分派任务并输出标准化结果。
 
@@ -58,6 +60,7 @@ class ExecutorService:
 
         try:
             return await self._execute_with_llm(
+                model_turn=model_turn,
                 ticket=ticket,
                 triage_result=triage_result,
                 planner_decision=planner_decision,
@@ -67,7 +70,7 @@ class ExecutorService:
         except Exception as e:
             logger.warning(
                 "LLM executor 执行失败，降级为规则模板",
-                error=str(e),
+                error_type=type(e).__name__,
                 agent_tag=planner_decision.assigned_agent_tag,
             )
             return self._execute_with_rules(
@@ -84,6 +87,7 @@ class ExecutorService:
         triage_result: ComplaintTriageResult,
         planner_decision: PlannerDecision,
         last_user_message: str,
+        model_turn: ModelTurn | None = None,
         collected_slots: dict,
     ) -> ExecutorResult:
         """使用 LLM + complaint tools 执行岗位任务。
@@ -96,9 +100,12 @@ class ExecutorService:
         from app.core.chat_models import ParsedContent, parse_content_blocks
         from app.core.llm import get_chat_model
 
-        llm = get_chat_model()
         tools = self._build_executor_tools()
-        model: Any = llm.bind_tools(tools) if tools else llm
+
+        def invoke_model(llm):
+            """仅切换模型调用，每次都绑定同一组已授权的工具。"""
+            model = llm.bind_tools(tools) if tools else llm
+            return model.ainvoke(messages)
 
         system_prompt = self._build_executor_system_prompt(
             ticket=ticket,
@@ -116,8 +123,13 @@ class ExecutorService:
         tool_map = {t.name: t for t in tools}
         reply = ParsedContent()
 
-        for _ in range(5):
-            response = await model.ainvoke(messages)
+        for step in range(5):
+            if model_turn:
+                response = await model_turn.invoke(
+                    invoke_model, after_tools=step > 0, tools=bool(tools)
+                )
+            else:
+                response = await invoke_model(get_chat_model())
             messages.append(response)
 
             # 显式拒答不应继续执行工具，也不能将提示文案计为任务完成。

@@ -4,6 +4,8 @@
 
 [升级记录、工具搜索实验与功能规划](../docs/langchain-1.6-roadmap.md)
 
+[按 Agent 配置模型降级、超时和故障注入测试](../docs/model-fallback.md)
+
 ## 快速开始
 
 ### 1. 安装依赖
