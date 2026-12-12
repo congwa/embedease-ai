@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.prompts.registry import get_default_prompt_content
 from app.schemas.effective_config import (
     EffectiveConfigResponse,
     EffectiveHealth,
@@ -28,7 +27,6 @@ from app.schemas.effective_config import (
 )
 from app.services.agent.core.config import (
     DEFAULT_PROMPTS,
-    DEFAULT_TOOL_CATEGORIES,
     DEFAULT_TOOL_POLICIES,
     AgentConfigLoader,
 )
