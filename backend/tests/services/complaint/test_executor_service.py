@@ -8,6 +8,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from app.models.complaint_ticket import ComplaintTicket
 from app.schemas.complaint import (
@@ -136,3 +137,34 @@ class TestExecutorService:
 
         assert result.handoff_recommended is True
         assert "人工客服" in result.content
+
+
+@pytest.mark.anyio
+async def test_executor_refusal_does_not_complete_ticket_or_run_tools():
+    """订单信息齐全时，显式拒答仍不能触发工具或被计为处理成功。"""
+    service = ExecutorService(MagicMock())
+    ticket = build_ticket()
+    ticket.slot_data = {"order_id": "12345678"}
+    response = AIMessage(
+        content=[{"type": "refusal", "refusal": "抱歉，无法处理。"}],
+        tool_calls=[{"name": "lookup", "args": {}, "id": "call_1"}],
+    )
+    model = MagicMock()
+    model.bind_tools.return_value.ainvoke = AsyncMock(return_value=response)
+    lookup = MagicMock(ainvoke=AsyncMock())
+    lookup.name = "lookup"
+    with (
+        patch("app.core.llm.get_chat_model", return_value=model),
+        patch.object(service, "_build_executor_tools", return_value=[lookup]),
+    ):
+        result = await service.execute(
+            ticket=ticket,
+            triage_result=build_triage_result(),
+            planner_decision=build_planner_decision(
+                assigned_agent_tag="resolution_execution_agent", task_type="resolution"
+            ),
+            last_user_message="订单号 12345678 一直没发货",
+        )
+    assert result.content == "抱歉，无法处理。"
+    assert result.task_completed is False
+    lookup.ainvoke.assert_not_awaited()

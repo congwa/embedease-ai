@@ -48,7 +48,7 @@ class SkillGenerator:
 
         try:
             response = await self.model.ainvoke(prompt)
-            content = response.content
+            content = response.text
 
             # 解析 JSON
             skill_data = self._parse_json(content)
@@ -93,7 +93,7 @@ class SkillGenerator:
 
         try:
             response = await self.model.ainvoke(prompt)
-            content = response.content
+            content = response.text
 
             # 解析 JSON
             refined_data = self._parse_json(content)

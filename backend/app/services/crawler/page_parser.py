@@ -241,7 +241,7 @@ class PageParser:
             ]
 
             response = await self.llm.ainvoke(messages)
-            content = response.content
+            content = response.text
 
             # 解析 JSON
             # 尝试从响应中提取 JSON

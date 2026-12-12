@@ -446,8 +446,8 @@ class KnowledgeGraphManager:
             # 优先使用数据库 LLM 配置
             model = None
             try:
-                from app.core.llm import get_chat_model
                 from app.core.database import get_db_context
+                from app.core.llm import get_chat_model
                 from app.services.system_config import get_effective_llm_config
                 
                 async with get_db_context() as session:
@@ -485,7 +485,7 @@ class KnowledgeGraphManager:
                 message_count=len(recent_messages),
             )
 
-            content = response.content
+            content = response.text
             if isinstance(content, str):
                 content = content.strip()
                 if content.startswith("```"):

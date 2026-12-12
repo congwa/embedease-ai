@@ -518,6 +518,8 @@ from langgraph_agent_kit import (
 parsed: ParsedContent = parse_content_blocks(message)
 
 print(parsed.text)       # 合并后的文本
+print(parsed.refused)    # 模型是否显式拒答
+print(parsed.reply_text())  # 展示正文或拒答提示
 print(parsed.reasoning)  # 合并后的推理内容
 print(parsed.tool_calls) # 工具调用列表
 ```
@@ -550,14 +552,10 @@ for block in message.content:
 
 #### ParsedContent 结构
 
-```python
-@dataclass
-class ParsedContent:
-    text: str              # 合并后的文本
-    reasoning: str         # 合并后的推理
-    tool_calls: list[dict] # 工具调用列表
-    raw_blocks: list[dict] # 原始块列表
-```
+- `text_blocks` 和 `reasoning_blocks` 分别聚合为 `text` 与 `reasoning`。
+- `tool_calls` 和 `tool_call_chunks` 分别保存完整调用和参数增量。其余内容块在 `other_blocks` 中。
+- `refused` 识别标准拒答块、OpenAI 兼容接口的额外拒答字段和归一化结束原因。业务层应在判断任务完成之前检查此标志。
+- `reply_text()` 提供可显示的文本。只有拒答标记时给出通用提示。流式处理已有正文时传入 `has_content=True`，可避免结束标记重复追加提示。
 
 ---
 

@@ -195,11 +195,8 @@ class ResponseSanitizationMiddleware(AgentMiddleware):
         sanitized = False
         for i, msg in enumerate(response.result):
             if isinstance(msg, AIMessage) and msg.content:
-                content = msg.content
-
-                # 如果是列表（某些模型会返回列表），转为字符串
-                if isinstance(content, list):
-                    content = "".join(str(x) for x in content)
+                # 仅检查可见正文，不能把合法工具块或推理块序列化成异常调用。
+                content = msg.text
 
                 # 检测异常格式
                 if self._is_malformed_function_call(content):

@@ -26,6 +26,7 @@ from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.documents import Document
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger
@@ -59,7 +60,7 @@ class FindSimilarProductsResponse(BaseModel):
 @tool
 async def find_similar_products(
     product_id: Annotated[str, Field(description="商品编号，必须是单一商品编号，如：P0079")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     top_k: Annotated[int | None, Field(default=5, description="返回的相似商品数量")] = 5,
 ) -> str:
     """查找与指定商品相似的其他商品。

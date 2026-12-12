@@ -22,6 +22,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -97,7 +98,7 @@ CATEGORY_RELATIONS = {
 @tool
 async def suggest_related_categories(
     category_name: Annotated[str, Field(description="分类名称，必须是单一分类，如：服饰鞋包")],
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     limit: Annotated[int | None, Field(default=5, description="返回的相关分类数量上限")] = 5,
 ) -> str:
     """推荐与指定分类相关的其他分类。

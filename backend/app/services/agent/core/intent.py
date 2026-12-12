@@ -121,7 +121,7 @@ class IntentClassifier:
             response = await model.ainvoke(prompt)
 
             # 解析响应
-            intent = self._parse_intent_response(response.content)
+            intent = self._parse_intent_response(response.text)
             if intent:
                 target = self._match_intent_to_agent(intent)
                 if target:

@@ -172,12 +172,16 @@ class TestMiddlewareProcessing:
         assert result.result[0].content == custom_msg
 
     @pytest.mark.anyio
-    async def test_list_content_handling(self, middleware, mock_request, mock_handler):
-        """测试处理列表类型的内容"""
-        # 某些模型可能返回列表格式的内容
-        malformed_message = AIMessage(
-            content=['[function:test:1{"x": "y"}]']
-        )
+    @pytest.mark.parametrize(
+        "content",
+        [
+            ['[function:test:1{"x": "y"}]'],
+            [{"type": "text", "text": '[function:test:1{"x": "y"}]'}],
+        ],
+    )
+    async def test_list_content_handling(self, middleware, mock_request, mock_handler, content):
+        """纯字符串列表和标准文本块都要清洗异常工具调用。"""
+        malformed_message = AIMessage(content=content)
         mock_response = MagicMock(spec=ModelResponse)
         mock_response.result = [malformed_message]
         mock_handler.return_value = mock_response

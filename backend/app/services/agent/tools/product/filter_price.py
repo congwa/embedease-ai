@@ -38,6 +38,7 @@ import uuid
 from typing import Annotated
 
 from langchain.tools import ToolRuntime, tool
+from langgraph_agent_kit import ChatContext
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -70,7 +71,7 @@ class FilterByPriceResponse(BaseModel):
 
 @tool
 async def filter_by_price(
-    runtime: ToolRuntime,
+    runtime: ToolRuntime[ChatContext],
     min_price: Annotated[float | None, Field(default=None, description="最低价格（元）")] = None,
     max_price: Annotated[float | None, Field(default=None, description="最高价格（元）")] = None,
 ) -> str:

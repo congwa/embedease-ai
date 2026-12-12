@@ -93,7 +93,7 @@ class ExecutorService:
         """
         from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-        from app.core.chat_models import parse_content_blocks
+        from app.core.chat_models import ParsedContent, parse_content_blocks
         from app.core.llm import get_chat_model
 
         llm = get_chat_model()
@@ -114,16 +114,17 @@ class ExecutorService:
             HumanMessage(content=last_user_message),
         ]
         tool_map = {t.name: t for t in tools}
-        final_content = ""
+        reply = ParsedContent()
 
         for _ in range(5):
             response = await model.ainvoke(messages)
             messages.append(response)
 
+            # 显式拒答不应继续执行工具，也不能将提示文案计为任务完成。
+            parsed = parse_content_blocks(response)
             tool_calls = getattr(response, "tool_calls", None)
-            if not tool_calls:
-                # LangChain v1 may return text/reasoning blocks; only customer-facing text is a reply.
-                final_content = parse_content_blocks(response).text
+            if parsed.refused or not tool_calls:
+                reply = parsed
                 break
 
             for tc in tool_calls:
@@ -140,11 +141,12 @@ class ExecutorService:
             # 达到最大轮次，提取最近一条 AIMessage 内容
             for m in reversed(messages):
                 if isinstance(m, AIMessage) and m.content:
-                    final_content = parse_content_blocks(m).text
+                    reply = parse_content_blocks(m)
                     break
 
+        final_content = reply.reply_text()
         handoff_recommended = planner_decision.assigned_agent_tag == "handoff_orchestrator_agent"
-        task_completed = bool(final_content) and not bool(triage_result.missing_slots)
+        task_completed = bool(final_content and not reply.refused and not triage_result.missing_slots)
 
         return ExecutorResult(
             content=final_content or "我已记录您的问题，将继续为您推进处理。",
